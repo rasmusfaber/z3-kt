@@ -117,6 +117,7 @@ val mem by array(int, int); val f by function(int, int)
 val c by enumOf<Colour>()                                // enum class Colour { RED, GREEN, BLUE }
 s.add(mem[x] eq 7, mem.store(x, y)[x] eq y, c neq Colour.RED)
 s.add(forAll(int) { i -> f(i) gt i }, exists(int) { i -> f(i) eq 9 })
+// With quantifiers Z3 may run for a long time or answer unknown, also when a solution exists: give solve a timeout.
 ```
 
 In `ite` at least one branch is a term: `ite(p, 1, 0)` does not compile, because nothing says which sort the two
@@ -151,13 +152,18 @@ repositories { mavenCentral() }
 dependencies { implementation("xyz.faber:z3-kt:0.1.0") }   // Z3 itself comes along
 ```
 
-If that version is not on Maven Central yet, use the composite build at the end of this section.
-
 It needs:
 
-- **JDK 17 or later**, to compile against it and to run it.
-- **Kotlin 2.5.** The library is compiled with Kotlin 2.5.0. A project on Kotlin 2.4 can still compile against it. One
-  on Kotlin 2.3 or older cannot: the compiler reports `Module was compiled with an incompatible version of Kotlin`.
+- **JDK 17 or later**, to compile against it and to run it. The Kotlin JVM target must be 17 or later as well. Gradle
+  takes it from the JDK or the toolchain. In Maven set `<kotlin.compiler.jvmTarget>17</kotlin.compiler.jvmTarget>`:
+  the plugin's default is 1.8, and the compiler then reports `Cannot inline bytecode built with JVM target 17 into
+  bytecode that is being built with JVM target 1.8`.
+- **Kotlin 2.5.** The library is compiled with Kotlin 2.5.0 and depends on `kotlin-stdlib` 2.5.0. A project on Kotlin
+  2.4 can still compile against it, with two things to know. Its compiler checks for unused results only when asked
+  (see [Recommended settings](#recommended-settings)). And it should run with `kotlin-stdlib` 2.5.0: Gradle picks that
+  version by itself, while a Maven project that declares `kotlin-stdlib` itself keeps its own version and should raise
+  it. A project on Kotlin 2.3 or older cannot use the library: the compiler reports `Module was compiled with an
+  incompatible version of Kotlin`.
 - **No installed Z3.** Z3 5.3.3 arrives as a dependency of the library, `tools.aqua:z3-turnkey:5.3.3`, which bundles
   Z3's native libraries and loads the one for the platform at run time.
   [Its documentation](https://github.com/tudo-aqua/z3-turnkey) lists Linux and macOS on x86-64 and AArch64 and
@@ -201,11 +207,15 @@ tasks.withType<JavaExec>().configureEach { jvmArgs("--enable-native-access=ALL-U
 tasks.withType<Test>().configureEach { jvmArgs("--enable-native-access=ALL-UNNAMED") }
 ```
 
-Without the compiler flags a library result that nobody uses is a warning: a constraint that is built and not added
-(`x gt 0` on a line of its own, or `xs.forEach { it ge 0 }`), a continuation line that starts with `- y`, a `solve()`
-whose outcome is dropped. The first two flags make it an error. The third extends the check to results dropped by
-your own functions, such as a helper that returns a constraint. The JVM flag silences the warning that JDK 24 and
-later print about the native library Z3 loads.
+With Kotlin 2.5 and without the compiler flags, a library result that nobody uses is a warning: a constraint that is
+built and not added (`x gt 0` on a line of its own, or `xs.forEach { it ge 0 }`), a continuation line that starts with
+`- y`, a `solve()` whose outcome is dropped. The first two flags make it an error. The third extends the check to
+results dropped by your own functions, such as a helper that returns a constraint. The JVM flag silences the warning
+that JDK 24 and later print about the native library Z3 loads.
+
+Kotlin 2.4 does not run this check unless it is asked to: without `-Xreturn-value-checker` it reports nothing, also
+when the first two flags are set. On Kotlin 2.4 pass all three flags, or `-Xreturn-value-checker=check` for warnings
+about library results only.
 
 The compiler flags apply to every file of the module, not only to solver code: `-Xreturn-value-checker=full` makes
 each of your own functions that returns a value must-use. Expect a handful of errors in existing code. Mark a function
