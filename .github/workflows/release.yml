@@ -1,0 +1,123 @@
+name: Release
+
+# Publishing a GitHub Release whose tag is the bare version (0.2.0, no "v") uploads that version to Maven Central.
+# RELEASING.md has the procedure and the one-time setup (environment "maven-central" and its three secrets).
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+# One release at a time: a second run waits for the first instead of overlapping it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail
+
+jobs:
+  # Everything that can stop a release, before any secret is readable and before anything leaves the runner.
+  verify:
+    name: Guards and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read   # the permission GitHub documents for reading an environment (first step)
+    steps:
+      # The reviewer rule of the environment is the only thing between a published Release and the secrets, and
+      # GitHub creates an environment that a job names but that does not exist, without any rule. No rule, no release.
+      - name: The environment must have a required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}   # read-only; the environment of a public repository is public data
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/maven-central" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")' | grep -x true > /dev/null ||
+            { echo "::error::the environment maven-central does not exist or has no required reviewer: see RELEASING.md"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}   # both jobs build this commit, also if the tag is moved in between
+          fetch-depth: 0           # the "on main" guard needs the history
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Guards
+        run: |
+          # The tag name comes from whoever published the Release: it is read from the environment, never
+          # pasted into this script, and nothing uses it before the first check has passed.
+          tag=$GITHUB_REF_NAME
+          fail() { echo "::error::$1"; exit 1; }
+
+          # Also keeps -SNAPSHOT out: the same Gradle task would send that to the snapshot repository.
+          [[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            fail "the tag must be a bare release version such as 0.2.0"
+
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            fail "the tagged commit is not on main"
+
+          version=$(./gradlew -q properties --property version | sed -n 's/^version: //p')
+          [[ $version == "$tag" ]] ||
+            fail "the tag is $tag, but build.gradle.kts has version '$version'"
+
+          grep -Fq "implementation(\"xyz.faber:z3-kt:$tag\")" README.md ||
+            fail "the dependency line in README.md does not name $tag"
+
+          # 404 is the only answer that lets the release go on. Central itself refuses a version it already has;
+          # this is the early check that needs no token.
+          pom=https://repo1.maven.org/maven2/xyz/faber/z3-kt/$tag/z3-kt-$tag.pom
+          code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$pom")
+          [[ $code == 404 ]] ||
+            fail "$tag is already on Maven Central, or the check could not tell: HTTP $code from $pom"
+      - name: Tests
+        run: ./gradlew check slowTest
+
+  # Runs only after "verify", and only once the environment's required reviewer has approved it on the run's
+  # page. Until then the job has not started and cannot read the environment's secrets.
+  publish:
+    name: Sign and upload to Maven Central
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: maven-central
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      # The secrets exist only in this step. Never add --debug here: at that level Gradle can log environment
+      # variables and credentials, and this repository's logs are public.
+      - name: Sign and upload
+        env:
+          # Authentication to Maven Central: these two lines are what a token-less (OIDC) login would replace.
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signAllPublications: 'true'
+          # 'false': the deployment waits on the Portal until someone presses Publish or Drop there.
+          # 'true': Central publishes it as soon as it has validated it, and that cannot be undone.
+          ORG_GRADLE_PROJECT_mavenCentralAutomaticPublishing: 'false'
+        run: |
+          [[ -n $ORG_GRADLE_PROJECT_mavenCentralUsername && -n $ORG_GRADLE_PROJECT_mavenCentralPassword &&
+             -n $ORG_GRADLE_PROJECT_signingInMemoryKey ]] ||
+            { echo "::error::a secret of the environment maven-central is missing or empty"; exit 1; }
+
+          ./gradlew publishToMavenCentral 2>&1 | tee "$RUNNER_TEMP/upload.log"
+          # The upload is done: nothing below may fail the job.
+          {
+            grep -o 'Uploaded bundle to Central Portal.*' "$RUNNER_TEMP/upload.log" || echo "No deployment id found in the log."
+            echo
+            echo "Deployments (Publish or Drop): https://central.sonatype.com/publishing/deployments"
+            echo
+            echo "Once published, after 10 to 30 minutes: https://repo1.maven.org/maven2/xyz/faber/z3-kt/$GITHUB_REF_NAME/"
+          } >> "$GITHUB_STEP_SUMMARY" || true
