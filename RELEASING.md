@@ -177,8 +177,8 @@ Central and immutable releases are switched off for the repository. With them sw
 Release cannot be used again.
 
 Two things can expire: the user token, on the date chosen for it, and the GPG key, if it was given an expiry date; it
-is then extended and sent to the keyserver again. A new token replaces the old one where that was stored: in `~/.gradle/gradle.properties`, or in the
-two secrets of the environment.
+is then extended and sent to the keyserver again. A new token replaces the old one where that was stored: in
+`~/.gradle/gradle.properties`, or in the two secrets of the environment.
 Central's free publishing currently has monthly limits, among them 7 releases; they are listed under
 [Maven Central Publishing Limits](https://central.sonatype.org/publish/maven-central-publishing-limits/). One release
 of this library is 20 files and about 1.3 MB.
