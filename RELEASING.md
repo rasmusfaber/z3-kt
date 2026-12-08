@@ -44,7 +44,7 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    signAllPublications=true
    ```
 
-   The signing key is not stored anywhere: the release command below passes it in two environment variables. With
+   The signing key is not stored in this file: the release command below passes it in an environment variable. With
    `signAllPublications=true` in place, `./gradlew publishToMavenLocal` asks for the key as well, and fails with
    `No configured signatory` without it. Add `-PsignAllPublications=false` to publish locally unsigned.
 
@@ -56,19 +56,16 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    and tags are the only refs that may use it:
 
    ```bash
-   gh api --method PUT 'repos/{owner}/{repo}/environments/maven-central' --input - <<EOF
-   {
-     "prevent_self_review": false,
-     "reviewers": [{"type": "User", "id": $(gh api user --jq .id)}],
-     "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}
-   }
-   EOF
+   printf '{"prevent_self_review": false, "can_admins_bypass": false, "reviewers": [{"type": "User", "id": %s}],
+     "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}' \
+     "$(gh api user --jq .id)" | gh api --method PUT 'repos/{owner}/{repo}/environments/maven-central' --input -
    gh api --method POST 'repos/{owner}/{repo}/environments/maven-central/deployment-branch-policies' \
      -f name='*' -f type=tag
    ```
 
    In the browser this is Settings, Environments, New environment: Required reviewers with yourself, Prevent
-   self-review left unticked, and under Deployment branches and tags a rule of type Tag with the pattern `*`.
+   self-review and Allow administrators to bypass configured protection rules both unticked, and under Deployment
+   branches and tags choose Selected branches and tags and add a rule of type Tag with the pattern `*`.
 
    Then the secrets, as secrets of that environment and not of the repository. `gh` reads each value from standard
    input, so that it is in no command line and no shell history; without a pipe it asks at a prompt that does not echo:
@@ -80,9 +77,15 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    gh secret list --env maven-central                           # three names, never values
    ```
 
+   The workflow passes no passphrase, so the key in `SIGNING_IN_MEMORY_KEY` must be one without a passphrase. A
+   protected key fails in the upload job with `checksum mismatch in checksum of 20 bytes`.
+
    A job can read these secrets only if it names the environment, and only after you have approved that run. That
-   approval is what protects them. The checks the workflow makes before it are there to catch mistakes: GitHub runs
-   the workflow file of the tagged commit, whatever that file says. Approve only a run that you started yourself.
+   approval is what protects them. The checks before it only catch mistakes: the run uses the workflow file of the
+   tagged commit, so a commit that changes that file changes the checks too. Approve only a run that you started
+   yourself. The approval can also be given through GitHub's API by anything that holds a token of yours with the
+   `repo` scope, and such a token can change the environment's rules as well: the secrets are as safe as your GitHub
+   account and its tokens.
 
 ## Each release, from GitHub
 
@@ -96,23 +99,32 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    ```
 
    Do not make the tag locally first; GitHub creates it. The Release is public at once, some time before the version
-   can be downloaded from Maven Central.
+   can be downloaded from Maven Central, and from step 1 on the README on main names a version that cannot be
+   downloaded yet. If the release is given up, set both places back.
 3. The run "Release" under Actions checks that the tag is the version in `build.gradle.kts` and in the README, that
    the commit is on main and that the version is not on Maven Central yet, and runs `./gradlew check slowTest`. If it
-   fails, nothing has been uploaded: delete the Release and the tag, fix the cause and start again.
+   fails, nothing has been uploaded. After a network error (Gradle could not download something, Maven Central or
+   GitHub did not answer) press Re-run failed jobs: it uses the same commit and tag. Otherwise delete the Release and
+   the tag, fix the cause and start again.
 
    ```bash
    gh release delete <VERSION> --cleanup-tag --yes
    ```
 
 4. When the checks have passed, the run waits for you. Open it, press Review deployments, tick `maven-central` and
-   press Approve and deploy. The job signs and uploads; its summary shows the deployment id. A green job means
-   uploaded, not validated and not published. Running the job again after it has uploaded makes a second deployment
-   of the same version: drop the one you do not publish.
+   press Approve and deploy; to stop instead, press Reject there. Do not leave a run waiting: the next release run
+   waits behind it. The job signs and uploads; its summary shows the deployment id. A green job means uploaded, not
+   validated and not published.
+
+   If the job fails, look at central.sonatype.com/publishing/deployments first. If no deployment is there, nothing
+   was uploaded: fix the cause (for an expired token, generate a new one and set the two secrets again) and press
+   Re-run failed jobs. Running the job again after it has uploaded makes a second deployment of the same version:
+   drop the one you do not publish.
 5. The workflow has one switch, `ORG_GRADLE_PROJECT_mavenCentralAutomaticPublishing`. While it says `'false'`, the
-   deployment waits on the Portal: go on with step 5 of the route by hand. With `'true'` Central publishes the
-   deployment as soon as it has validated it, the release can no longer be looked at or dropped, and the job fails
-   with Central's messages if validation fails.
+   deployment waits on the Portal: do step 5 of the route by hand, which is then the last step. To upload again after
+   a FAILED deployment, re-run the run if the cause was outside the commit, and otherwise delete the Release and the
+   tag as in step 3. With `'true'` Central publishes the deployment as soon as it has validated it, the release can no
+   longer be looked at or dropped, and the job fails with Central's messages if validation fails.
 
 ## Each release, by hand
 
@@ -146,7 +158,9 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    200.
 6. Push the commit and the tag: `git push origin main <VERSION>`. Pushing the tag starts no workflow. Publishing a
    GitHub Release for the version does start the release workflow: do that only when the version answers 200, and
-   expect that run to stop at "already on Maven Central". If it gets as far as asking for approval, reject it.
+   expect that run to stop at "already on Maven Central". If it gets as far as asking for approval, reject it (Review
+   deployments, Reject). A Release for a tag whose commit is older than the workflow file, such as 0.1.0, starts
+   nothing.
 
 `./gradlew publishAndReleaseToMavenCentral` does steps 4 and 5 in one go, without the click: once validation passes,
 the release can no longer be looked at or dropped. The workflow's switch set to `'true'` is the same thing.
@@ -162,8 +176,8 @@ A GitHub Release and its tag can be deleted and made again, as long as the versi
 Central and immutable releases are switched off for the repository. With them switched on, the tag name of a deleted
 Release cannot be used again.
 
-Two things expire: the user token, on the date chosen for it, and the GPG key, which is then extended and sent to the
-keyserver again. A new token replaces the old one where that was stored: in `~/.gradle/gradle.properties`, or in the
+Two things can expire: the user token, on the date chosen for it, and the GPG key, if it was given an expiry date; it
+is then extended and sent to the keyserver again. A new token replaces the old one where that was stored: in `~/.gradle/gradle.properties`, or in the
 two secrets of the environment.
 Central's free publishing currently has monthly limits, among them 7 releases; they are listed under
 [Maven Central Publishing Limits](https://central.sonatype.org/publish/maven-central-publishing-limits/). One release

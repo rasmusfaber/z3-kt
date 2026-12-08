@@ -35,7 +35,7 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/environments/maven-central" \
             --jq 'any(.protection_rules[]; .type == "required_reviewers")' | grep -x true > /dev/null ||
-            { echo "::error::the environment maven-central does not exist or has no required reviewer: see RELEASING.md"; exit 1; }
+            { echo "::error::the environment maven-central could not be read, does not exist or has no required reviewer: see the line above and RELEASING.md"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}   # both jobs build this commit, also if the tag is moved in between
@@ -70,7 +70,7 @@ jobs:
           # 404 is the only answer that lets the release go on. Central itself refuses a version it already has;
           # this is the early check that needs no token.
           pom=https://repo1.maven.org/maven2/xyz/faber/z3-kt/$tag/z3-kt-$tag.pom
-          code=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' "$pom")
+          code=$(curl -sS --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' "$pom") || true
           [[ $code == 404 ]] ||
             fail "$tag is already on Maven Central, or the check could not tell: HTTP $code from $pom"
       - name: Tests
