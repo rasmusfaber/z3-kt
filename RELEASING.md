@@ -7,6 +7,12 @@ There are two ways to make one: from GitHub, where publishing a GitHub Release s
 `.github/workflows/release.yml`, and by hand from a clone. Both run the same Gradle task and end in the same kind of
 deployment on the Portal. Steps 1 to 4 under Once serve both.
 
+No file in the repository names the version of a release. The build takes it from the Gradle property `version`: the
+release workflow passes the tag of the GitHub Release there, and a release by hand passes `-Pversion`. Every other
+build has the placeholder `0.0.0-SNAPSHOT` from `gradle.properties`, which `build.gradle.kts` refuses to upload.
+`build.gradle.kts` must not assign `version` itself: an assignment there wins over the property without a word. The
+README shows the newest version through a badge that reads Maven Central.
+
 ## Once
 
 1. **Portal account.** Sign in at central.sonatype.com with Google, GitHub, or a username and password. The username
@@ -44,12 +50,16 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    signAllPublications=true
    ```
 
-   The signing key is not stored in this file: the release command below passes it in an environment variable. With
-   `signAllPublications=true` in place, `./gradlew publishToMavenLocal` asks for the key as well, and fails with
-   `No configured signatory` without it. Add `-PsignAllPublications=false` to publish locally unsigned.
+   The signing key is not stored in this file: the release command below passes it in an environment variable.
 
-   With the token in place, any build that runs a `publish...ToMavenCentralRepository` task uploads a deployment to
-   the Portal, `./gradlew publish` included; `publishToMavenLocal` is the task for local checks.
+   `./gradlew publishToMavenLocal` is the task for local checks. It publishes the placeholder version and needs no
+   key: the plugin asks for no signature on a `-SNAPSHOT`. With `-Pversion=<VERSION>` and `signAllPublications=true`
+   in place it asks for the key, and fails with `No configured signatory` without it; add
+   `-PsignAllPublications=false` to publish that locally unsigned.
+
+   With the token in place, a build with `-Pversion=<VERSION>` that runs a `publish...ToMavenCentralRepository` task
+   uploads a deployment to the Portal, `./gradlew publish -Pversion=<VERSION>` included. Without `-Pversion` such a
+   task stops before it uploads, with `'0.0.0-SNAPSHOT' is not a release version`.
 6. **GitHub environment and secrets**, for releasing from GitHub. The workflow's upload job runs in the environment
    `maven-central` and reads three secrets from it. Create the environment before the workflow file is on main: a job
    that names an environment which does not exist makes GitHub create it, unprotected. You are its required reviewer,
@@ -89,29 +99,28 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
 
 ## Each release, from GitHub
 
-1. Set `version` in `build.gradle.kts` and the version in the dependency line of the README's section "Getting the
-   library", commit, and get the commit onto main. Those are the two places that name the version. A release version
-   is three numbers, without a `v` in front and without `-SNAPSHOT`.
-2. Publish a GitHub Release with the bare version as its tag, on main: Releases, Draft a new release, or
+1. Publish a GitHub Release with the version as its tag, on main: Releases, Draft a new release, or
 
    ```bash
    gh release create <VERSION> --target main --title <VERSION> --generate-notes
    ```
 
-   Do not make the tag locally first; GitHub creates it. The Release is public at once, some time before the version
-   can be downloaded from Maven Central, and from step 1 on the README on main names a version that cannot be
-   downloaded yet. If the release is given up, set both places back.
-3. The run "Release" under Actions checks that the tag is the version in `build.gradle.kts` and in the README, that
-   the commit is on main and that the version is not on Maven Central yet, and runs `./gradlew check slowTest`. If it
-   fails, nothing has been uploaded. After a network error (Gradle could not download something, Maven Central or
-   GitHub did not answer) press Re-run failed jobs: it uses the same commit and tag. Otherwise delete the Release and
-   the tag, fix the cause and start again.
+   The tag is the version, and it is typed here and nowhere else. It is three numbers, without a `v` in front and
+   without `-SNAPSHOT`, and it is the next patch, minor or major version after the highest one on Maven Central: after
+   0.1.0 that is 0.1.1, 0.2.0 or 1.0.0. A patch release for an older line, 0.1.1 once 0.2.0 exists, does not pass
+   that check: release it by hand. Do not make the tag locally first; GitHub creates it. The Release is public at
+   once, some time before the version can be downloaded from Maven Central.
+2. The run "Release" under Actions checks the tag against those rules, that the commit is on main, that the build
+   takes the tag as its version and that the version is not on Maven Central yet, and runs `./gradlew check slowTest`.
+   If it fails, nothing has been uploaded. After a network error (Gradle could not download something, Maven Central
+   or GitHub did not answer) press Re-run failed jobs: it uses the same commit and tag. Otherwise delete the Release
+   and the tag, fix the cause and start again.
 
    ```bash
    gh release delete <VERSION> --cleanup-tag --yes
    ```
 
-4. When the checks have passed, the run waits for you. Open it, press Review deployments, tick `maven-central` and
+3. When the checks have passed, the run waits for you. Open it, press Review deployments, tick `maven-central` and
    press Approve and deploy; to stop instead, press Reject there. Do not leave a run waiting: the next release run
    waits behind it. The job signs and uploads; its summary shows the deployment id. A green job means uploaded, not
    validated and not published.
@@ -120,25 +129,26 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    was uploaded: fix the cause (for an expired token, generate a new one and set the two secrets again) and press
    Re-run failed jobs. Running the job again after it has uploaded makes a second deployment of the same version:
    drop the one you do not publish.
-5. The workflow has one switch, `ORG_GRADLE_PROJECT_mavenCentralAutomaticPublishing`. While it says `'false'`, the
-   deployment waits on the Portal: do step 5 of the route by hand, which is then the last step. To upload again after
+4. The workflow has one switch, `ORG_GRADLE_PROJECT_mavenCentralAutomaticPublishing`. While it says `'false'`, the
+   deployment waits on the Portal: do step 4 of the route by hand, which is then the last step. To upload again after
    a FAILED deployment, re-run the run if the cause was outside the commit, and otherwise delete the Release and the
-   tag as in step 3. With `'true'` Central publishes the deployment as soon as it has validated it, the release can no
+   tag as in step 2. With `'true'` Central publishes the deployment as soon as it has validated it, the release can no
    longer be looked at or dropped, and the job fails with Central's messages if validation fails.
 
 ## Each release, by hand
 
-1. Set `version` in `build.gradle.kts` and the version in the dependency line of the README's section "Getting the
-   library", and commit. Those are the two places that name the version. A release version must not end in `-SNAPSHOT`:
-   the same command would then publish to Central's snapshot repository instead.
-2. Run `./gradlew check slowTest`.
-3. Tag the commit with the bare version, without a `v` in front: `git tag <VERSION>`.
-4. Upload:
+1. Run `./gradlew check slowTest`.
+2. Tag the commit with the version: `git tag <VERSION>`. A release version is three numbers, without a `v` in front
+   and without `-SNAPSHOT`; `build.gradle.kts` refuses to upload anything else.
+3. Upload. The command reads the version from the tag of step 2, so that it is typed once:
 
    ```bash
    ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --export-secret-keys --armor <FINGERPRINT>)" \
-     ./gradlew publishToMavenCentral -PmavenCentralAutomaticPublishing=false
+     ./gradlew publishToMavenCentral -Pversion="$(git describe --tags --exact-match)" \
+     -PmavenCentralAutomaticPublishing=false
    ```
+
+   On a commit without a tag the version is empty, and the build stops before it uploads.
 
    For a key with a passphrase, run this line first and `unset` the variable afterwards. It reads the passphrase
    without showing it, and `gpg` asks for it once more for the export:
@@ -151,19 +161,20 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
    them as one deployment. It ends right after the upload and prints the deployment id; Central validates the
    deployment afterwards, normally within a few minutes. Nothing is public yet. The zip that was uploaded stays in
    `build/publish/`.
-5. At central.sonatype.com/publishing/deployments press Publish once the deployment shows VALIDATED, or Drop to
+4. At central.sonatype.com/publishing/deployments press Publish once the deployment shows VALIDATED, or Drop to
    discard it. If it shows FAILED, read the validation results, drop it, fix the cause and upload again. A failure
    with `Could not find a public key by the key fingerprint` means the keyserver did not hand out the key yet. The
    version has arrived when `https://repo1.maven.org/maven2/xyz/faber/z3-kt/<VERSION>/z3-kt-<VERSION>.pom` answers
    200.
-6. Push the commit and the tag: `git push origin main <VERSION>`. Pushing the tag starts no workflow. Publishing a
+5. Push the commit and the tag: `git push origin main <VERSION>`. Pushing the tag starts no workflow. Publishing a
    GitHub Release for the version does start the release workflow: do that only when the version answers 200, and
    expect that run to stop at "already on Maven Central". If it gets as far as asking for approval, reject it (Review
    deployments, Reject). A Release for a tag whose commit is older than the workflow file, such as 0.1.0, starts
    nothing.
 
-`./gradlew publishAndReleaseToMavenCentral` does steps 4 and 5 in one go, without the click: once validation passes,
-the release can no longer be looked at or dropped. The workflow's switch set to `'true'` is the same thing.
+`./gradlew publishAndReleaseToMavenCentral -Pversion=<VERSION>` does steps 3 and 4 in one go, without the click: once
+validation passes, the release can no longer be looked at or dropped. The workflow's switch set to `'true'` is the
+same thing.
 
 ## What cannot be undone
 

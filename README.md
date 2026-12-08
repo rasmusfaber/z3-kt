@@ -144,12 +144,15 @@ ordinary function, because a term carries its `Z3`:
 
 ## Getting the library
 
-Releases are published to Maven Central under `xyz.faber:z3-kt`:
+Releases are published to Maven Central under `xyz.faber:z3-kt`. The badge shows the newest version; put it in the
+place of `<version>`:
+
+[![Maven Central](https://img.shields.io/maven-metadata/v?metadataUrl=https%3A%2F%2Frepo1.maven.org%2Fmaven2%2Fxyz%2Ffaber%2Fz3-kt%2Fmaven-metadata.xml&label=Maven%20Central)](https://central.sonatype.com/artifact/xyz.faber/z3-kt)
 
 ```kotlin
 // build.gradle.kts
 repositories { mavenCentral() }
-dependencies { implementation("xyz.faber:z3-kt:0.1.0") }   // Z3 itself comes along
+dependencies { implementation("xyz.faber:z3-kt:<version>") }   // Z3 itself comes along
 ```
 
 It needs:

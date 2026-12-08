@@ -7,7 +7,8 @@ plugins {
 // The Maven Central namespace. Group and project name are also what lets a composite build (includeBuild) put a
 // clone of this repository in the place of the published xyz.faber:z3-kt.
 group = "xyz.faber"
-version = "0.1.0"
+// The version is not set here: gradle.properties has a placeholder, and a release passes the real one as the Gradle
+// property "version" (RELEASING.md). An assignment in this file would silently win over that.
 
 // Signing is switched on at release time by the Gradle property signAllPublications=true (see RELEASING.md),
 // so that every other build, publishToMavenLocal included, works without a key.
@@ -34,6 +35,18 @@ mavenPublishing {
             url = "https://github.com/rasmusfaber/z3-kt"
             connection = "scm:git:https://github.com/rasmusfaber/z3-kt.git"
             developerConnection = "scm:git:ssh://git@github.com/rasmusfaber/z3-kt.git"
+        }
+    }
+}
+
+// Nothing is uploaded under a version that is not a release version. Without this, a forgotten -Pversion=<VERSION>
+// would send the placeholder to Central's snapshot repository, unsigned: the plugin asks for no signature on a
+// -SNAPSHOT. publishToMavenLocal is another task type and takes any version.
+tasks.withType<PublishToMavenRepository>().configureEach {
+    val version = provider { publication.version }   // a provider: the task has no publication yet when this runs
+    doFirst {
+        check(Regex("""\d+\.\d+\.\d+""").matches(version.get())) {
+            "'${version.get()}' is not a release version: pass -Pversion=<VERSION>"
         }
     }
 }
