@@ -8,7 +8,7 @@ plugins {
 // clone of this repository in the place of the published xyz.faber:z3-kt.
 group = "xyz.faber"
 // The version is not set here: gradle.properties has a placeholder, and a release passes the real one as the Gradle
-// property "version" (RELEASING.md). An assignment in this file would silently win over that.
+// property "version" (RELEASING.md). An assignment in this file would win over that; the check below refuses it.
 
 // Signing is switched on at release time by the Gradle property signAllPublications=true (see RELEASING.md),
 // so that every other build, publishToMavenLocal included, works without a key.
@@ -39,14 +39,19 @@ mavenPublishing {
     }
 }
 
-// Nothing is uploaded under a version that is not a release version. Without this, a forgotten -Pversion=<VERSION>
-// would send the placeholder to Central's snapshot repository, unsigned: the plugin asks for no signature on a
-// -SNAPSHOT. publishToMavenLocal is another task type and takes any version.
+// Nothing is uploaded under a version that is not a release version, or that is not the one asked for. Without this,
+// a forgotten -Pversion=<VERSION> would send the placeholder to Central's snapshot repository, unsigned (the plugin
+// asks for no signature on a -SNAPSHOT), and a version assigned in this file would be uploaded in the place of the
+// one asked for. publishToMavenLocal is another task type and takes any version.
 tasks.withType<PublishToMavenRepository>().configureEach {
     val version = provider { publication.version }   // a provider: the task has no publication yet when this runs
+    val asked = providers.gradleProperty("version")
     doFirst {
         check(Regex("""\d+\.\d+\.\d+""").matches(version.get())) {
             "'${version.get()}' is not a release version: pass -Pversion=<VERSION>"
+        }
+        check(version.get() == asked.orNull) {
+            "the upload would have version '${version.get()}', but the Gradle property version is '${asked.orNull}'"
         }
     }
 }

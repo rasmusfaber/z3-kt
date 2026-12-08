@@ -79,15 +79,21 @@ jobs:
             fail "$tag is already on Maven Central, or the check could not tell: HTTP $code from $pom"
 
           # Nothing in the repository names the version, so this is what catches a mistyped tag (0.20.0 for 0.2.0):
-          # the tag must be the next patch, minor or major version after the highest one on Maven Central.
-          meta=https://repo1.maven.org/maven2/xyz/faber/z3-kt/maven-metadata.xml
+          # the tag must be the next patch, minor or major version after the highest one on Maven Central. The
+          # query string is new in every run: repo1's cache would otherwise answer with a list up to an hour old.
+          meta="https://repo1.maven.org/maven2/xyz/faber/z3-kt/maven-metadata.xml?run=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           last=$(curl -fsS --retry 3 --max-time 30 "$meta" | grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+</version>' |
             sed 's/<[^>]*>//g' | sort -V | tail -1) || true
           [[ -n $last ]] || fail "could not read the published versions from $meta"
           IFS=. read -r major minor patch <<< "$last"
           next_patch=$major.$minor.$((patch + 1)) next_minor=$major.$((minor + 1)).0 next_major=$((major + 1)).0.0
           [[ $tag == "$next_patch" || $tag == "$next_minor" || $tag == "$next_major" ]] ||
-            fail "the release after $last is $next_patch, $next_minor or $next_major, not $tag"
+            fail "the release after $last is $next_patch, $next_minor or $next_major, not $tag. If $last is not the newest release, Maven Central does not list the newest yet: re-run in a few minutes"
+
+          # No commit belongs to a release any more, so nothing else notices a Release that was made before its
+          # work was pushed to main. A release whose tag is not in this repository is not compared.
+          ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/tags/$last" 2> /dev/null ||
+            fail "the tagged commit is already part of $last: nothing new would be released (is the work on main?)"
       - name: Tests
         run: ./gradlew check slowTest
 

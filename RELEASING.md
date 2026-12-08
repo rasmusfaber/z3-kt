@@ -10,8 +10,8 @@ deployment on the Portal. Steps 1 to 4 under Once serve both.
 No file in the repository names the version of a release. The build takes it from the Gradle property `version`: the
 release workflow passes the tag of the GitHub Release there, and a release by hand passes `-Pversion`. Every other
 build has the placeholder `0.0.0-SNAPSHOT` from `gradle.properties`, which `build.gradle.kts` refuses to upload.
-`build.gradle.kts` must not assign `version` itself: an assignment there wins over the property without a word. The
-README shows the newest version through a badge that reads Maven Central.
+`build.gradle.kts` must not assign `version` itself: an assignment there wins over the property, and the build then
+refuses to upload. The README shows the newest version through a badge that reads Maven Central.
 
 ## Once
 
@@ -107,13 +107,16 @@ README shows the newest version through a badge that reads Maven Central.
 
    The tag is the version, and it is typed here and nowhere else. It is three numbers, without a `v` in front and
    without `-SNAPSHOT`, and it is the next patch, minor or major version after the highest one on Maven Central: after
-   0.1.0 that is 0.1.1, 0.2.0 or 1.0.0. A patch release for an older line, 0.1.1 once 0.2.0 exists, does not pass
-   that check: release it by hand. Do not make the tag locally first; GitHub creates it. The Release is public at
-   once, some time before the version can be downloaded from Maven Central.
-2. The run "Release" under Actions checks the tag against those rules, that the commit is on main, that the build
-   takes the tag as its version and that the version is not on Maven Central yet, and runs `./gradlew check slowTest`.
-   If it fails, nothing has been uploaded. After a network error (Gradle could not download something, Maven Central
-   or GitHub did not answer) press Re-run failed jobs: it uses the same commit and tag. Otherwise delete the Release
+   0.1.0 that is 0.1.1, 0.2.0 or 1.0.0. A patch release for an older line, 0.2.1 once 0.3.0 exists, does not pass
+   that check: release it by hand, from that line's branch and by the RELEASING.md of that branch. Do not make the
+   tag locally first; GitHub creates it, on its own main and not on your clone's: push first. The Release is public
+   at once, some time before the version can be downloaded from Maven Central.
+2. The run "Release" under Actions checks the tag against those rules, that the commit is on main and has something
+   the last release does not, that the build takes the tag as its version and that the version is not on Maven
+   Central yet, and runs `./gradlew check slowTest`. If it fails, nothing has been uploaded. After a network error
+   (Gradle could not download something, Maven Central or GitHub did not answer) press Re-run failed jobs: it uses
+   the same commit and tag. Do the same a few minutes later if the run names a version as the last one that is not
+   the newest: Maven Central lists a version some minutes after it can be downloaded. Otherwise delete the Release
    and the tag, fix the cause and start again.
 
    ```bash
@@ -144,11 +147,12 @@ README shows the newest version through a badge that reads Maven Central.
 
    ```bash
    ORG_GRADLE_PROJECT_signingInMemoryKey="$(gpg --export-secret-keys --armor <FINGERPRINT>)" \
-     ./gradlew publishToMavenCentral -Pversion="$(git describe --tags --exact-match)" \
+     ./gradlew publishToMavenCentral -Pversion="$(git tag --points-at HEAD)" \
      -PmavenCentralAutomaticPublishing=false
    ```
 
-   On a commit without a tag the version is empty, and the build stops before it uploads.
+   On a commit without a tag, or with more than one, the build stops before it uploads; with more than one, pass
+   `-Pversion=<VERSION>` yourself.
 
    For a key with a passphrase, run this line first and `unset` the variable afterwards. It reads the passphrase
    without showing it, and `gpg` asks for it once more for the export:
@@ -168,7 +172,7 @@ README shows the newest version through a badge that reads Maven Central.
    200.
 5. Push the commit and the tag: `git push origin main <VERSION>`. Pushing the tag starts no workflow. Publishing a
    GitHub Release for the version does start the release workflow: do that only when the version answers 200, and
-   expect that run to stop at "already on Maven Central". If it gets as far as asking for approval, reject it (Review
+   expect that run to stop at one of its checks. If it gets as far as asking for approval, reject it (Review
    deployments, Reject). A Release for a tag whose commit is older than the workflow file, such as 0.1.0, starts
    nothing.
 
