@@ -1,0 +1,144 @@
+name: Release
+
+# Publishing a GitHub Release whose tag is the bare version (0.2.0, no "v") uploads that version to Maven Central.
+# RELEASING.md has the procedure and the one-time setup (environment "maven-central" and its three secrets).
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+# The version is the tag: the repository names only a placeholder (gradle.properties). Gradle reads this variable as
+# the project property "version" in every ./gradlew of both jobs, so what "verify" checks is what "publish" uploads.
+env:
+  ORG_GRADLE_PROJECT_version: ${{ github.ref_name }}
+
+# One release at a time: a second run waits for the first instead of overlapping it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash   # bash -eo pipefail
+
+jobs:
+  # Everything that can stop a release, before any secret is readable and before anything leaves the runner.
+  verify:
+    name: Guards and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read   # the permission GitHub documents for reading an environment (first step)
+    steps:
+      # The reviewer rule of the environment is the only thing between a published Release and the secrets, and
+      # GitHub creates an environment that a job names but that does not exist, without any rule. No rule, no release.
+      - name: The environment must have a required reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}   # read-only; the environment of a public repository is public data
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/maven-central" \
+            --jq 'any(.protection_rules[]; .type == "required_reviewers")' | grep -x true > /dev/null ||
+            { echo "::error::the environment maven-central could not be read, does not exist or has no required reviewer: see the line above and RELEASING.md"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}   # both jobs build this commit, also if the tag is moved in between
+          fetch-depth: 0           # the "on main" guard needs the history
+          persist-credentials: false
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Guards
+        run: |
+          # The tag name comes from whoever published the Release: it is read from the environment, never
+          # pasted into this script, and nothing uses it before the first check has passed.
+          tag=$GITHUB_REF_NAME
+          fail() { echo "::error::$1"; exit 1; }
+
+          # Three numbers and nothing else: no "v" in front, no -SNAPSHOT.
+          [[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            fail "the tag must be a bare release version such as 0.2.0"
+
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main ||
+            fail "the tagged commit is not on main"
+
+          # Gradle has the tag as ORG_GRADLE_PROJECT_version (top of this file). A version assigned in
+          # build.gradle.kts wins over that without a word; this is where it is noticed.
+          version=$(./gradlew -q properties --property version | sed -n 's/^version: //p')
+          [[ $version == "$tag" ]] ||
+            fail "the tag is $tag, but the build has version '$version': it must come from ORG_GRADLE_PROJECT_version"
+
+          # 404 is the only answer that lets the release go on. Central itself refuses a version it already has;
+          # this is the early check that needs no token.
+          pom=https://repo1.maven.org/maven2/xyz/faber/z3-kt/$tag/z3-kt-$tag.pom
+          code=$(curl -sS --retry 3 --max-time 30 -o /dev/null -w '%{http_code}' "$pom") || true
+          [[ $code == 404 ]] ||
+            fail "$tag is already on Maven Central, or the check could not tell: HTTP $code from $pom"
+
+          # Nothing in the repository names the version, so this is what catches a mistyped tag (0.20.0 for 0.2.0):
+          # the tag must be the next patch, minor or major version after the highest one on Maven Central. The
+          # query string is new in every run: repo1's cache would otherwise answer with a list up to an hour old.
+          meta="https://repo1.maven.org/maven2/xyz/faber/z3-kt/maven-metadata.xml?run=$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          last=$(curl -fsS --retry 3 --max-time 30 "$meta" | grep -oE '<version>[0-9]+\.[0-9]+\.[0-9]+</version>' |
+            sed 's/<[^>]*>//g' | sort -V | tail -1) || true
+          [[ -n $last ]] || fail "could not read the published versions from $meta"
+          IFS=. read -r major minor patch <<< "$last"
+          next_patch=$major.$minor.$((patch + 1)) next_minor=$major.$((minor + 1)).0 next_major=$((major + 1)).0.0
+          [[ $tag == "$next_patch" || $tag == "$next_minor" || $tag == "$next_major" ]] ||
+            fail "the release after $last is $next_patch, $next_minor or $next_major, not $tag. If $last is not the newest release, Maven Central does not list the newest yet: re-run in a few minutes"
+
+          # No commit belongs to a release any more, so nothing else notices a Release that was made before its
+          # work was pushed to main. A release whose tag is not in this repository is not compared.
+          ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/tags/$last" 2> /dev/null ||
+            fail "the tagged commit is already part of $last: nothing new would be released (is the work on main?)"
+      - name: Tests
+        run: ./gradlew check slowTest
+
+  # Runs only after "verify", and only once the environment's required reviewer has approved it on the run's
+  # page. Until then the job has not started and cannot read the environment's secrets.
+  publish:
+    name: Sign and upload to Maven Central
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: maven-central
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      # The secrets exist only in this step. Never add --debug here: at that level Gradle can log environment
+      # variables and credentials, and this repository's logs are public.
+      - name: Sign and upload
+        env:
+          # Authentication to Maven Central: these two lines are what a token-less (OIDC) login would replace.
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_IN_MEMORY_KEY }}
+          ORG_GRADLE_PROJECT_signAllPublications: 'true'
+          # 'false': the deployment waits on the Portal until someone presses Publish or Drop there.
+          # 'true': Central publishes it as soon as it has validated it, and that cannot be undone.
+          ORG_GRADLE_PROJECT_mavenCentralAutomaticPublishing: 'false'
+        run: |
+          [[ -n $ORG_GRADLE_PROJECT_mavenCentralUsername && -n $ORG_GRADLE_PROJECT_mavenCentralPassword &&
+             -n $ORG_GRADLE_PROJECT_signingInMemoryKey ]] ||
+            { echo "::error::a secret of the environment maven-central is missing or empty"; exit 1; }
+
+          ./gradlew publishToMavenCentral 2>&1 | tee "$RUNNER_TEMP/upload.log"
+          # The upload is done: nothing below may fail the job.
+          {
+            grep -o 'Uploaded bundle to Central Portal.*' "$RUNNER_TEMP/upload.log" || echo "No deployment id found in the log."
+            echo
+            echo "Deployments (Publish or Drop): https://central.sonatype.com/publishing/deployments"
+            echo
+            echo "Once published, after 10 to 30 minutes: https://repo1.maven.org/maven2/xyz/faber/z3-kt/$GITHUB_REF_NAME/"
+          } >> "$GITHUB_STEP_SUMMARY" || true
