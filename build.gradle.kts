@@ -114,15 +114,3 @@ tasks.withType<Test>().configureEach {
     val testClassDirs = sourceSets.test.get().output.classesDirs
     jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-Dz3kt.testClasses=${testClassDirs.asPath}") })
 }
-
-tasks.test {
-    useJUnitPlatform { excludeTags("slow") }
-}
-
-tasks.register<Test>("slowTest") {
-    description = "Runs the tests tagged \"slow\"."
-    group = "verification"
-    testClassesDirs = sourceSets.test.get().output.classesDirs
-    classpath = sourceSets.test.get().runtimeClasspath
-    useJUnitPlatform { includeTags("slow") }
-}

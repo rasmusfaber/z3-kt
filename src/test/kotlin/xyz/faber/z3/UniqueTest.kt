@@ -54,8 +54,7 @@ class UniqueTest {
 
     @Test fun `three moving points are met by one moving point only`() {
         // Built backwards from the solution: a point that starts at `start` and moves with `velocity` meets target i at
-        // times[i], so a target with velocity w starts at start + times[i] * (velocity - w). UniqueSlowTest has the same
-        // with large numbers.
+        // times[i], so a target with velocity w starts at start + times[i] * (velocity - w).
         val start = listOf(5L, -2, 9); val velocity = listOf(2L, -5, 4)
         val times = listOf(2L, 4, 7)
         val targetVelocities = listOf(listOf(1L, -2, 0), listOf(-2L, 3, 1), listOf(4L, 0, -3))
