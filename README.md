@@ -169,7 +169,8 @@ reads as an `Int` all the same, with `model.int(..)`.
 For a shape that a vector does not cover, such as terms of two sorts that belong together, write a class of your own.
 It reads back as a value of your own when it implements `Symbolic`, `named` gives it a `by`, and it may carry functions
 that build constraints. Mark it `@MustUseReturnValues` then: a constraint that such a function builds and nobody adds
-is reported like one of the library's, also where `-Xreturn-value-checker=full` is not set.
+is reported like one of the library's, also where `-Xreturn-value-checker=full` is not set. On Kotlin 2.4 the
+annotation itself needs `-Xreturn-value-checker=check` or `full`: without that flag it is an error there.
 
 ```kotlin
 data class Visit(val day: Int, val overnight: Boolean)
@@ -368,7 +369,7 @@ vectors or lists as well; a list shorter than `limit` is complete, and a check t
 
 Proving that no other solution exists can be far slower than finding one, above all in nonlinear integer arithmetic.
 The point that meets three moving points (`interceptor` in the examples) is `Unique` in a fraction of a second when
-the coordinates have one or two digits. With large coordinates Z3 still finds the point in under a second, but the
+the coordinates have one or two digits. With large coordinates Z3 still finds the point in a second or two, but the
 second check has not been seen to finish, and the answer was `Undecided`. The `timeout` argument applies to each check
 and is best effort like every timeout: on that instance the second check stopped about a minute after its 30-second
 timeout.
