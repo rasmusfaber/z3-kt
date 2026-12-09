@@ -32,6 +32,8 @@ class Z3(val ctx: Context = Context()) : AutoCloseable {
     internal fun declare(name: String) {
         require(names.add(name)) {
             "\"$name\" is already declared in this Z3, and a name is declared once. " +
+                "To use the same variable again, keep what the first declaration returned (for names that come from data, " +
+                "see \"Variables by name\" in the README). " +
                 "For a new variable on each pass of a loop or each call of a helper, use fresh()."
         }
     }

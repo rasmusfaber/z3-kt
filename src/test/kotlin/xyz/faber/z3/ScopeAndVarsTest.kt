@@ -45,6 +45,17 @@ class ScopeAndVarsTest {
         }
     }
 
+    @Test fun `the message for a name declared twice says what to do when the same variable is meant`() {
+        z3 {
+            val x by int
+            val e = assertFailsWith<IllegalArgumentException> { int("x") }
+            assertContains(e.message.orEmpty(), "\"x\" is already declared")
+            assertContains(e.message.orEmpty(), "keep")
+            assertContains(e.message.orEmpty(), "Variables by name")
+            assertEquals("x", x.toString())
+        }
+    }
+
     @Test fun `fresh asks Z3 for another name when the generated one is already declared`() {
         z3 {
             val byHand = List(3) { bool("t!$it") }                             // the names Z3 generates first for the prefix t

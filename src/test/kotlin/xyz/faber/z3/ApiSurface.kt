@@ -496,5 +496,11 @@ fun modelReads(m: Z3Model) = z3 {
     val ll: List<Long> = m.longs(xs)
     val d: Double = m.double(r)
     val rational: List<Any> = listOf(vr.num, vr.den, vr.toIntExact(), vr.toLongExact(), vr.toDouble())
-    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vpoint, vpoints, vsum, vgrid, i, l, iw, ii, ll, d, rational)
+
+    val rs = real.list("rs", 3)   // a real term as a whole number
+    val ri: Int = m.int(r)
+    val rl: Long = m.long(r)
+    val rii: List<Int> = m.ints(rs)
+    val rll: List<Long> = m.longs(rs)
+    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vpoint, vpoints, vsum, vgrid, i, l, iw, ii, ll, d, rational, ri, rl, rii, rll)
 }
