@@ -24,9 +24,13 @@ import kotlin.time.Duration.Companion.seconds
 
 enum class Colour { RED, GREEN, BLUE }
 
-/** A structured variable: an ordinary class of terms. */
-data class SymPoint(val x: IntTerm, val y: IntTerm) : Symbolic<Pair<Int, Int>> {
-    override fun read(model: Z3Model) = model.int(x) to model.int(y)
+data class Visit(val day: Int, val overnight: Boolean)
+
+/** A structured variable: a class of terms of two sorts, which reads back as a [Visit] and builds a constraint of its own. */
+@MustUseReturnValues
+class SymVisit(val day: IntTerm, val overnight: BoolTerm) : Symbolic<Visit> {
+    override fun read(model: Z3Model) = Visit(model.int(day), model[overnight])
+    infix fun endsBefore(other: SymVisit): BoolTerm = day + overnight.toInt() lt other.day
 }
 
 // ---- scope and lifetime
@@ -52,8 +56,8 @@ fun declaring(i: Int, n: Int, rows: Int, cols: Int) = z3 {
     val anonymous = int.fresh()
     val counts = int.list("b", n)
     val cells: List<List<IntTerm>> = int.grid("c", rows, cols)
-    val p by named { name -> SymPoint(int("${name}_x"), int("${name}_y")) }
-    val point: SymPoint = p
+    val stay by named { name -> SymVisit(int("${name}_day"), bool("${name}_overnight")) }
+    val visit: SymVisit = stay
     val ints: List<IntTerm> = listOf(x, t, tmp, anonymous) + counts + cells.flatten()
 
     val flag: BoolTerm by bool
@@ -68,7 +72,7 @@ fun declaring(i: Int, n: Int, rows: Int, cols: Int) = z3 {
     val h: BvTerm<ULong> by uint64
     val s: BvTerm<BigInteger> = sbits(12)("s")
     val u: BvTerm<BigInteger> = ubits(12)("u")
-    listOf(point, ints, flag, ratio, a, b, c, d, e, f, g, h, s, u)
+    listOf(visit, ints, flag, ratio, a, b, c, d, e, f, g, h, s, u)
 }
 
 fun sortObjects(z: Z3): List<Any> {
@@ -137,6 +141,24 @@ fun realOps(r: RealTerm, q: RealTerm, x: IntTerm): List<Term<*>> {
     val floor: IntTerm = r.floor()
     return arithmetic + comparisons + floor
 }
+
+// ---- vectors of Int or Real terms
+
+fun vectors(m: Z3Model) = z3 {
+    val p: IntVec = int.vec("p", 3)
+    val fromList: TermVec<IntTerm, BigInteger> = TermVec(int.list("xs", 3))
+    val constants: Pair<IntVec, RealVec> = int.vecOf(1, 2L, BigInteger.TEN) to real.vecOf(1, BigDecimal("0.5"))
+    val t by int
+    val ints: List<IntVec> = listOf(p + fromList, p - fromList, -p, p * 2, 2 * p, p * t, t * p)
+    val comparisons: List<BoolTerm> = listOf(p eq fromList, p neq constants.first)
+    val coordinates: List<IntTerm> = p.terms + p[0]
+    val size: Int = p.size
+    val values: List<BigInteger> = m[p]
+    listOf(ints, comparisons, coordinates, size, values)
+}
+
+// A helper over vectors of either sort.
+fun <T : ArithTerm<T, V>, V> pairOf(sort: Vars<T>, name: String): TermVec<T, V> = sort.vec(name, 2)
 
 // ---- bit-vectors
 
@@ -361,6 +383,12 @@ fun solverMembers(s: Z3Solver, x: IntTerm, y: IntTerm, p: BoolTerm, r: RealTerm,
     return outcomes + unique + models + incomplete
 }
 
+fun uniqueInVectorsAndLists(s: Z3Solver, v: IntVec, w: RealVec, xs: List<IntTerm>, flags: Set<BoolTerm>): List<Any> {
+    val unique: List<UniqueOutcome> = listOf(s.solveUnique(v, w, timeout = 5.seconds), s.solveUnique(xs, flags, timeout = 5.seconds))
+    val models: List<Z3Model> = s.solutions(v, w, limit = 10, timeout = 5.seconds) + s.solutions(xs, flags, limit = 10, timeout = 5.seconds)
+    return unique + models
+}
+
 fun optimizerMembers(o: Z3Optimizer, x: IntTerm, r: RealTerm, b: BvTerm<Byte>, u: BvTerm<BigInteger>, p: BoolTerm): List<OptOutcome> {
     o.minimize(x); o.minimize(r); o.minimize(b); o.minimize(u)
     o.maximize(x); o.maximize(r); o.maximize(b); o.maximize(u)
@@ -414,6 +442,14 @@ fun modelsOf(o: Outcome, p: OptOutcome): List<Any?> {
     return listOf(refused, o.modelOrThrow(), o.modelOrNull(), p.modelOrThrow(), p.modelOrNull())
 }
 
+fun modelOf(u: UniqueOutcome): Z3Model? = try {
+    u.modelOrThrow()
+} catch (e: NotUniqueException) {
+    val notUnique: UniqueOutcome = e.outcome
+    println("$notUnique: ${e.message}")
+    null
+}
+
 // ---- reading values
 
 fun modelReads(m: Z3Model) = z3 {
@@ -422,7 +458,7 @@ fun modelReads(m: Z3Model) = z3 {
     val colour by enumOf<Colour>()
     val mem by array(int, int)
     val xs = int.list("xs", 3); val grid = int.grid("g", 2, 2)
-    val point = SymPoint(int("px"), int("py"))
+    val visit = SymVisit(int("day"), bool("overnight"))
 
     val vx: BigInteger = m[x]
     val vr: Rational = m[r]
@@ -434,8 +470,8 @@ fun modelReads(m: Z3Model) = z3 {
     val vmem: Expr<*> = m[mem]
     val velement: BigInteger = m[mem[x]]
     val vxs: List<BigInteger> = m[xs]
-    val vpoint: Pair<Int, Int> = m[point]
-    val vpoints: List<Pair<Int, Int>> = m[listOf(point, point)]
+    val vvisit: Visit = m[visit]
+    val vvisits: List<Visit> = m[listOf(visit, visit)]
     val vsum: BigInteger = m[x + 1]
     val vgrid: List<List<BigInteger>> = grid.map { m[it] }
 
@@ -446,5 +482,11 @@ fun modelReads(m: Z3Model) = z3 {
     val ll: List<Long> = m.longs(xs)
     val d: Double = m.double(r)
     val rational: List<Any> = listOf(vr.num, vr.den, vr.toIntExact(), vr.toLongExact(), vr.toDouble())
-    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vpoint, vpoints, vsum, vgrid, i, l, iw, ii, ll, d, rational)
+
+    val rs = real.list("rs", 3)   // a real term as a whole number
+    val ri: Int = m.int(r)
+    val rl: Long = m.long(r)
+    val rii: List<Int> = m.ints(rs)
+    val rll: List<Long> = m.longs(rs)
+    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vvisit, vvisits, vsum, vgrid, i, l, iw, ii, ll, d, rational, ri, rl, rii, rll)
 }

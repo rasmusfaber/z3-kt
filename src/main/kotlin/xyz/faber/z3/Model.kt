@@ -43,6 +43,30 @@ class Z3Model internal constructor(val z3: Z3, val raw: Model) {
     override fun toString(): String = raw.toString()
 }
 
+// These four readers are extensions, where the readers of integers are members. As members they would make an argument
+// with no type of its own (a lambda, `emptyList()`) ambiguous and would be called in place of a caller's own reader.
+
+/** A real value as a whole number: ArithmeticException unless it is whole and in range. [Z3Model.double] reads any real value. */
+@JvmName("intOfReal") fun Z3Model.int(term: Symbolic<Rational>): Int = whole(term, 31, "an Int").toInt()
+@JvmName("longOfReal") fun Z3Model.long(term: Symbolic<Rational>): Long = whole(term, 63, "a Long").toLong()
+@JvmName("intsOfReal") fun Z3Model.ints(terms: Iterable<Symbolic<Rational>>): List<Int> = terms.map { int(it) }
+@JvmName("longsOfReal") fun Z3Model.longs(terms: Iterable<Symbolic<Rational>>): List<Long> = terms.map { long(it) }
+
+/** The value of [term] when it is whole and needs no more than [bits] bits and a sign; [type] is what the message calls that range. */
+private fun Z3Model.whole(term: Symbolic<Rational>, bits: Int, type: String): BigInteger {
+    val value = try {
+        get(term)
+    } catch (e: ArithmeticException) {   // the read itself refuses an irrational value: its message shows the value, not the term
+        throw if (term is Term<*>) ArithmeticException("${brief(term)}: ${e.message}").also { it.initCause(e) } else e
+    }
+    val refusal = when {
+        value.den != BigInteger.ONE -> "is not a whole number."
+        value.num.bitLength() > bits -> "does not fit in $type."
+        else -> return value.num
+    }
+    throw ArithmeticException(if (term is Term<*>) "${brief(term)} is $value, which $refusal" else "$value $refusal")
+}
+
 /** An exact fraction in lowest terms, as read from a model. Becomes a term with `real.of(rational)`. */
 class Rational private constructor(val num: BigInteger, val den: BigInteger) {
     companion object {

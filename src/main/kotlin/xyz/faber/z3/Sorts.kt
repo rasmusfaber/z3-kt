@@ -207,7 +207,7 @@ class Fun2<A : Term<*>, B : Term<*>, R : Term<*>> internal constructor(
     operator fun invoke(a: A, b: B): R = result.wrap(raw.apply(aSort.argument(a), bSort.argument(b)))
 }
 
-/** `val p by named { name -> SymPos(real("${name}_x"), real("${name}_y")) }`: a `by` delegate for your own class of terms. */
+/** `val stay by named { name -> SymVisit(int("${name}_day"), bool("${name}_overnight")) }`: a `by` delegate for your own class of terms. */
 fun <T> named(make: (name: String) -> T): PropertyDelegateProvider<Any?, ReadOnlyProperty<Any?, T>> =
     PropertyDelegateProvider { _, property ->
         val value = make(property.name)   // made once, here, not on every read of the property

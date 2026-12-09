@@ -181,8 +181,11 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
     fun solve(vararg assuming: BoolTerm, timeout: Duration? = null): Outcome = outcome(assuming, timeout)
 
     /** Is the solution unique in the listed terms? [timeout] applies to each of the two checks. */
-    fun solveUnique(first: Term<*>, vararg more: Term<*>, timeout: Duration? = null): UniqueOutcome {
-        val terms = owned(first, more)
+    fun solveUnique(first: Term<*>, vararg more: Term<*>, timeout: Duration? = null): UniqueOutcome =
+        uniqueIn(listOf(first, *more), timeout)
+
+    internal fun uniqueIn(listed: List<Term<*>>, timeout: Duration?): UniqueOutcome {
+        val terms = owned(listed)
         return when (val found = outcome(emptyArray(), timeout)) {
             is Unsat -> found
             is Unknown -> found
@@ -190,7 +193,8 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
                 raw.add(differsFrom(found.model, terms))
                 when (val second = outcome(emptyArray(), timeout)) {
                     is Unsat -> Unique(found.model)
-                    is Sat -> Ambiguous(found.model, second.model)
+                    // What modelOrThrow will say is put into words here: the Z3 is open now and may not be then.
+                    is Sat -> Ambiguous(found.model, second.model).also { it.message = differences(it, terms) ?: it.message }
                     is Unknown -> Undecided(found.model, second.reason)
                 }
             }
@@ -201,8 +205,11 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
      * At most [limit] models that differ in the listed terms; a list shorter than [limit] is complete.
      * Throws [IncompleteEnumerationException] if a check answers unknown. [timeout] applies to each check.
      */
-    fun solutions(first: Term<*>, vararg more: Term<*>, limit: Int, timeout: Duration? = null): List<Z3Model> {
-        val terms = owned(first, more)
+    fun solutions(first: Term<*>, vararg more: Term<*>, limit: Int, timeout: Duration? = null): List<Z3Model> =
+        solutionsIn(listOf(first, *more), limit, timeout)
+
+    internal fun solutionsIn(listed: List<Term<*>>, limit: Int, timeout: Duration?): List<Z3Model> {
+        val terms = owned(listed)
         require(limit >= 1) { "The limit of solutions must be at least 1, but it is $limit." }
         val found = ArrayList<Z3Model>()
         return scoped {
@@ -220,8 +227,13 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
         }
     }
 
-    /** The listed terms, each checked to be of this solver's [Z3] before any reaches a raw call. */
-    private fun owned(first: Term<*>, more: Array<out Term<*>>): List<Term<*>> = (listOf(first) + more).onEach(::own)
+    /** The [listed] terms, each checked to be of this solver's [Z3] before any reaches a raw call. */
+    private fun owned(listed: List<Term<*>>): List<Term<*>> {
+        // A term named twice is kept once, so that it counts once in what modelOrThrow says.
+        val terms = listed.onEach(::own).distinct()   // after the check: the equality of terms is a raw call
+        require(terms.isNotEmpty()) { "No term is listed: solveUnique and solutions ask about the listed terms, so there must be at least one." }
+        return terms
+    }
 
     /**
      * Holds when a term of [terms] differs from its value in [model]. The value is the model's own expression, so no
@@ -231,6 +243,25 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
     private fun differsFrom(model: Z3Model, terms: List<Term<*>>): Expr<BoolSort> =
         z3.ctx.mkOr(*terms.map { z3.ctx.mkNot(z3.ctx.mkEq(it.raw, model.raw.eval(it.raw, true))) }.toTypedArray())
 }
+
+// The forms for vectors and for lists are extensions, where the form for terms is a member. As members they would
+// make a reference such as `s::solveUnique` ambiguous and would be called in place of a list form of the caller's own.
+
+/** Is the solution unique in every coordinate of the listed vectors? With a single term as well: `solveUnique(v.terms + t)`. */
+fun Z3Solver.solveUnique(first: TermVec<*, *>, vararg more: TermVec<*, *>, timeout: Duration? = null): UniqueOutcome =
+    uniqueIn(listOf(first, *more).flatMap { it.terms }, timeout)
+
+/** Is the solution unique in every term of the listed lists? Throws IllegalArgumentException when they hold no term at all. */
+fun Z3Solver.solveUnique(first: Iterable<Term<*>>, vararg more: Iterable<Term<*>>, timeout: Duration? = null): UniqueOutcome =
+    uniqueIn(listOf(first, *more).flatten(), timeout)
+
+/** Models that differ in a coordinate of the listed vectors, as [Z3Solver.solutions] lists them for terms. */
+fun Z3Solver.solutions(first: TermVec<*, *>, vararg more: TermVec<*, *>, limit: Int, timeout: Duration? = null): List<Z3Model> =
+    solutionsIn(listOf(first, *more).flatMap { it.terms }, limit, timeout)
+
+/** Models that differ in a term of the listed lists. Throws IllegalArgumentException when they hold no term at all. */
+fun Z3Solver.solutions(first: Iterable<Term<*>>, vararg more: Iterable<Term<*>>, limit: Int, timeout: Duration? = null): List<Z3Model> =
+    solutionsIn(listOf(first, *more).flatten(), limit, timeout)
 
 /** Created with `optimizer()`. Several objectives are lexicographic in call order; the optimum is `model[term]`. */
 class Z3Optimizer(z3: Z3, val raw: Optimize = z3.ctx.mkOptimize()) : Engine(z3, raw.assertions.size) {
@@ -323,7 +354,18 @@ class Z3Optimizer(z3: Z3, val raw: Optimize = z3.ctx.mkOptimize()) : Engine(z3, 
 
 sealed interface OptOutcome
 sealed interface Outcome : OptOutcome
-sealed interface UniqueOutcome
+sealed interface UniqueOutcome {
+    // A member: a second extension beside OptOutcome's would make the call ambiguous for Unsat and Unknown, which are both.
+    /** The model of a [Unique]; [NoModelException] for [Unsat] and [Unknown], [NotUniqueException] for [Ambiguous] and [Undecided]. */
+    fun modelOrThrow(): Z3Model = when (this) {
+        is Unique -> model
+        is Unsat -> throw NoModelException(this)
+        is Unknown -> throw NoModelException(this)
+        is Ambiguous -> throw NotUniqueException(this, message)
+        is Undecided ->
+            throw NotUniqueException(this, "A solution exists, but it is not proven to be the only one: Z3 gave up with the reason \"$reason\".")
+    }
+}
 
 data class Sat(val model: Z3Model) : Outcome
 
@@ -345,12 +387,29 @@ data class Unbounded(val objective: Term<*>, val model: Z3Model) : OptOutcome
 data class NotAttained(val objective: Term<*>, val limit: Double, val exactLimit: Rational?, val model: Z3Model) : OptOutcome
 
 data class Unique(val model: Z3Model) : UniqueOutcome
-data class Ambiguous(val first: Z3Model, val second: Z3Model) : UniqueOutcome
+data class Ambiguous(val first: Z3Model, val second: Z3Model) : UniqueOutcome {
+    /** What [modelOrThrow] says; `solveUnique` sets it. Declared in the body to stay out of the constructor, `copy` and equality. */
+    internal var message: String = "The solution is not unique: two solutions differ in the terms asked about."
+}
 
 /** A solution exists; uniqueness is not proven. */
 data class Undecided(val model: Z3Model, val reason: String) : UniqueOutcome
 
-class NoModelException(val outcome: OptOutcome) : IllegalStateException(outcome.toString())
+class NoModelException(val outcome: OptOutcome) : IllegalStateException(
+    // No branch prints a model, as the outcome's own toString would.
+    when (outcome) {
+        is Sat -> "Sat: there is a model."
+        is Unsat -> "Unsat: the constraints and assumptions cannot all hold." +
+            if (outcome.core.isEmpty()) "" else " The labelled constraints involved: ${outcome.core.joinToString()}."
+        is Unknown -> "Unknown: Z3 gave up with the reason \"${outcome.reason}\"."
+        is Unbounded -> "Unbounded: the objective${named(outcome.objective)} has no bound, so there is no optimum."
+        is NotAttained -> "NotAttained: the objective${named(outcome.objective)} approaches ${outcome.exactLimit ?: outcome.limit} " +
+            "and never reaches it, so there is no optimum."
+    }
+)
+
+/** What `solveUnique(..).modelOrThrow()` throws for an [Ambiguous] or an [Undecided]; [outcome] is that answer. */
+class NotUniqueException(val outcome: UniqueOutcome, message: String) : IllegalStateException(message)
 
 /** What `solutions` throws when a check answers unknown; [found] holds the models found so far. */
 class IncompleteEnumerationException(val found: List<Z3Model>, val reason: String) :
@@ -361,6 +420,45 @@ fun OptOutcome.modelOrThrow(): Z3Model = (this as? Sat)?.model ?: throw NoModelE
 
 /** The model of a [Sat], null for a proven [Unsat]; throws [NoModelException] for everything else. */
 fun OptOutcome.modelOrNull(): Z3Model? = if (this is Unsat) null else modelOrThrow()
+
+/**
+ * The message for an [Ambiguous] that `solveUnique` made of [terms], or null when no term is known to differ or the
+ * text cannot be made. Every line here is a raw call and needs the Z3 open.
+ */
+internal fun differences(ambiguous: Ambiguous, terms: List<Term<*>>): String? {
+    val (first, second) = ambiguous
+    // As `model[term]` reads the value (a signed bit-vector as a signed number), or as Z3 prints it (an irrational value).
+    fun value(model: Z3Model, term: Term<*>): String =
+        try { brief(model[term]) } catch (_: Throwable) { brief(model.raw.eval(term.raw, true)) }
+    try {
+        // The second model is asked whether the term has its first value. Comparing the two values as expressions
+        // would not do: Z3 makes a new expression each time it writes down an irrational value. A term differs when
+        // the answer is false. Z3 may give none, as for the floor of an irrational value: that term is not known to differ.
+        val differing = terms.filter { second.raw.eval(first.z3.ctx.mkEq(it.raw, first.raw.eval(it.raw, true)), true).isFalse }
+        if (differing.isEmpty()) return null
+        val count = when {
+            terms.size == 1 -> "the term asked about differs"
+            differing.size == 1 -> "1 of the ${terms.size} terms asked about differs"
+            else -> "${differing.size} of the ${terms.size} terms asked about differ"
+        }
+        val listed = differing.take(5).map {
+            val (one, other) = value(first, it) to value(second, it)
+            // Two long values can be cut before the place that tells them apart.
+            "  ${brief(it)} = $one " + if (one == other) "(the two values differ beyond what is shown)" else "or $other"
+        }
+        val rest = if (differing.size > 5) listOf("  and ${differing.size - 5} more") else emptyList()
+        return (listOf("The solution is not unique: $count between two solutions.") + listed + rest).joinToString("\n")
+    } catch (_: Throwable) {
+        // Throwable, as in `value`: a caller's term class may throw anything, and none of it may cost the caller the answer.
+        return null
+    }
+}
+
+/** " x" for the objective x, and nothing once its Z3 is closed: the text of a term is a raw call, which throws then. */
+private fun named(objective: Term<*>): String = try { " " + brief(objective) } catch (_: Exception) { "" }
+
+/** The text of a term or of a value as a message shows it: on one line and no longer than 80 characters. */
+internal fun brief(shown: Any?): String = shown.toString().replace(Regex("\\s+"), " ").let { if (it.length <= 80) it else it.take(77) + "..." }
 
 /** Z3's "no timeout" is 4294967295, which as the Java `int` a parameter takes is -1. */
 private const val NO_TIMEOUT = -1

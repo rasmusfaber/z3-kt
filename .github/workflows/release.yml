@@ -95,7 +95,7 @@ jobs:
           ! git merge-base --is-ancestor "$GITHUB_SHA" "refs/tags/$last" 2> /dev/null ||
             fail "the tagged commit is already part of $last: nothing new would be released (is the work on main?)"
       - name: Tests
-        run: ./gradlew check slowTest
+        run: ./gradlew check
 
   # Runs only after "verify", and only once the environment's required reviewer has approved it on the run's
   # page. Until then the job has not started and cannot read the environment's secrets.

@@ -55,6 +55,24 @@ class ArithTest {
         }
     }
 
+    @Test fun `a fractional real value is refused with the term and the value`() {
+        z3 {
+            val p = real.list("p", 1)
+            val s = solver()
+            s.add(p[0] * 2 eq 3)
+            val m = s.solve().modelOrThrow()
+            assertEquals("p_0 is 3/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.int(p[0]) }.message)
+        }
+    }
+
+    @Test fun `a real value beyond the range is refused, never truncated`() {
+        z3 {
+            val m = emptyModel()
+            assertFailsWith<ArithmeticException> { m.int(real.of(1L shl 31)) }
+            assertFailsWith<ArithmeticException> { m.long(real.of(BigInteger.TWO.pow(63))) }
+        }
+    }
+
     @Test fun `the same name under another sort is rejected`() {
         z3 {
             val p by bool

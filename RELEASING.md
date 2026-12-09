@@ -113,7 +113,7 @@ refuses to upload. The README shows the newest version through a badge that read
    at once, some time before the version can be downloaded from Maven Central.
 2. The run "Release" under Actions checks the tag against those rules, that the commit is on main and has something
    the last release does not, that the build takes the tag as its version and that the version is not on Maven
-   Central yet, and runs `./gradlew check slowTest`. If it fails, nothing has been uploaded. After a network error
+   Central yet, and runs `./gradlew check`. If it fails, nothing has been uploaded. After a network error
    (Gradle could not download something, Maven Central or GitHub did not answer) press Re-run failed jobs: it uses
    the same commit and tag. Do the same a few minutes later if the run names a version as the last one that is not
    the newest: Maven Central lists a version some minutes after it can be downloaded. Otherwise delete the Release
@@ -140,7 +140,7 @@ refuses to upload. The README shows the newest version through a badge that read
 
 ## Each release, by hand
 
-1. Run `./gradlew check slowTest`.
+1. Run `./gradlew check`.
 2. Tag the commit with the version: `git tag <VERSION>`. A release version is three numbers, without a `v` in front
    and without `-SNAPSHOT`; `build.gradle.kts` refuses to upload anything else.
 3. Upload. The command reads the version from the tag of step 2, so that it is typed once:

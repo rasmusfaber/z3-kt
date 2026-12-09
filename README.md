@@ -48,16 +48,27 @@ threads and others) are tests in
 ## What can still go wrong
 
 A Kotlin `Boolean` where a constraint is expected, `<` between two terms, `/` on an Int term, `a or b and c` on
-booleans and a `when` that forgets `Unknown` do not compile. Five things remain.
+booleans, a vector plus a number or a list and a `when` that forgets `Unknown` do not compile. Six things remain.
 
 1. **`==` between two terms compiles, and it is structural.** It asks whether the two are the same expression and
-   answers on the spot, so `if (a == b)` is silently wrong. Write `ite(a eq b, ..)`.
+   answers on the spot, so `if (a == b)` is silently wrong. Write `ite(a eq b, ..)`. A vector and a data class made of
+   terms compare in the same way, and neither is ever equal to a plain Kotlin value: for a vector `p` and a data
+   class `Pos` of your own, `p == Pos(1, 2)` compiles and is false, where `p eq int.vecOf(1, 2)` was meant.
 
    ```kotlin
    val fee = if (x == y) int.of(0) else int.of(5)   // always 5; what was meant is ite(x eq y, int.of(0), 5)
    ```
 
-2. **A completed read looks like a determined value.** A model gives every variable a value, also one that no
+2. **`+` and `-` between two lists of terms are Kotlin's.** They join the lists and remove elements; they do not add
+   or subtract term by term. For that, use a vector. The same holds for `v.terms - w.terms`, which is a list minus a
+   list, and for a list of vectors. A list on the left of a vector compiles too, though `v + xs` does not: `xs + v` is
+   the list `xs` with the vector as one more element, no sum and no constraint, and `model[xs - v]` reads `xs`.
+
+   ```kotlin
+   val gap = (xs - ys).sum()   // xs.sum(), as no term of ys is in xs; what was meant is (v - w).terms.sum() on vectors
+   ```
+
+3. **A completed read looks like a determined value.** A model gives every variable a value, also one that no
    constraint mentions or that the constraints leave free, and nothing marks it. When it matters whether a value was
    forced, ask `solveUnique`.
 
@@ -65,7 +76,7 @@ booleans and a `when` that forgets `Unknown` do not compile. Five things remain.
    s.add(x gt 0); val n = s.solve().modelOrThrow().int(spare)   // 0, though no constraint mentions spare
    ```
 
-3. **Timeouts are best effort.** Z3 stops when it gets round to it, and a hard check has run a minute past a timeout
+4. **Timeouts are best effort.** Z3 stops when it gets round to it, and a hard check has run a minute past a timeout
    of 30 seconds. `withTimeout` or coroutine cancellation around `solve()` has no effect at all, because `solve()` is
    a blocking native call: pass `solve(timeout = ..)`. That timeout holds for the one call, and afterwards the timeout
    that `configure` last set is back, so a standing timeout belongs in `configure("timeout" to 30.seconds)`.
@@ -74,7 +85,7 @@ booleans and a `when` that forgets `Unknown` do not compile. Five things remain.
    val outcome = s.solve(timeout = 30.seconds)   // Unknown when Z3 stops; withTimeout(30.seconds) { s.solve() } stops nothing
    ```
 
-4. **Bit-vector infix precedence.** `and`, `or`, `xor`, `shl`, `shr` and `ushr` on bit-vectors are infix functions,
+5. **Bit-vector infix precedence.** `and`, `or`, `xor`, `shl`, `shr` and `ushr` on bit-vectors are infix functions,
    and all infix functions share one precedence, from left to right, below arithmetic. Kotlin's own `Long` behaves the
    same; C and Java do not.
 
@@ -82,11 +93,18 @@ booleans and a `when` that forgets `Unknown` do not compile. Five things remain.
    val masked = flags or extra and mask   // (flags or extra) and mask, where C and Java read flags | (extra & mask)
    ```
 
-5. **Terms escaping the block.** A term, model or engine that leaves its `z3 { }` block belongs to a closed context.
+6. **Terms escaping the block.** A term, model or engine that leaves its `z3 { }` block belongs to a closed context.
 
    ```kotlin
    val x = z3 { int("x") }   // compiles; the context is closed, so x + 1 throws Z3's "Context closed"
    ```
+
+Two smaller things mislead. A function of your own that passes a `Number` on, such as
+`fun scaled(r: RealTerm, by: Number) = r * by`, gets the check for a `Double` when the line runs and not from the
+compiler: `scaled(r, 0.5)` compiles and throws `IllegalArgumentException`, and so does `real.vecOf(0.5, 1)`, which
+takes `Number`s too. And when the compiler names `BvTerm<BigInteger>` for a type that is no bit-vector, that type
+simply lacks the operator: the message for `v / 2` and for `v lt w` on vectors names it, and so does the message for
+`p * 2` on a class of your own.
 
 ## The vocabulary
 
@@ -123,24 +141,78 @@ s.add(forAll(int) { i -> f(i) gt i }, exists(int) { i -> f(i) eq 9 })
 In `ite` at least one branch is a term: `ite(p, 1, 0)` does not compile, because nothing says which sort the two
 literals have, so write `ite(p, int.of(1), 0)`. A boolean branch is always a term, `bool.of(true)`.
 
-A class of your own that is made of terms reads back as a value of your own when it implements `Symbolic`, and `named`
-gives it a `by`:
+A vector is several Int or Real terms that are used as one value, such as the coordinates of a point. Its operators
+work coordinate by coordinate, so a relation between points is written once and not once for each coordinate.
+`real.vec` gives a `RealVec` and `int.vec` an `IntVec`, and both are a `TermVec`.
 
 ```kotlin
-data class Pos(val x: Int, val y: Int)
-data class SymPos(val x: IntTerm, val y: IntTerm) : Symbolic<Pos> {
-    override fun read(model: Z3Model) = Pos(model.int(x), model.int(y))
+val a = real.vec("a", 2); val d = real.vec("d", 2)       // a_0, a_1 and d_0, d_1; int.vec likewise
+val mid by named { real.vec(it, 2) }                     // named after the property: mid_0 and mid_1
+s.add(a eq real.vecOf(1, 2), d - a eq real.vecOf(4, 1))  // a constant becomes a vector with vecOf
+s.add(mid * 2 eq a + d)                                  // + - and unary minus, * by a number or a term, eq and neq
+val m = s.solve().modelOrThrow()
+val middle: List<Rational> = m[mid]                      // [3, 5/2]
+val corner: List<Int> = m.ints(d.terms)                  // [5, 3]; d.terms is the list of coordinates, d[0] the first
+```
+
+The one rule is that a vector combines only with a vector of the same sort. `a + 1`, `a + x` for a single term,
+`a + xs` for a list and an Int vector beside a Real vector do not compile: a constant becomes a vector with
+`int.vecOf(..)` or `real.vecOf(..)`, and a list of terms with `TermVec(list)`. Two vectors of different length throw
+`IllegalArgumentException` on the line that combines them. A vector is not a list and has no `sum()` or `map { }`;
+`a.terms` is the list. A vector is of Int or Real terms only, so `int8.vec(..)` and `bool.vec(..)` do not compile, and
+the compiler's first line there, `Cannot infer type for type parameter 'V'. Specify it explicitly.`, advises the wrong
+fix.
+
+A name is declared once, so a vector for each pass of a loop or each call of a helper is `real.vec("step$i", 2)`, with
+the pass in the name, or `TermVec(List(2) { real.fresh("step") })`.
+
+Give a point `real` coordinates unless every point is known to be whole. With `int` coordinates the constraints are
+unsat as soon as they force one point to be fractional, a midpoint for example, and a Real coordinate that is whole
+reads as an `Int` all the same, with `model.int(..)`.
+
+For a shape that a vector does not cover, such as terms of two sorts that belong together, write a class of your own.
+It reads back as a value of your own when it implements `Symbolic`, `named` gives it a `by`, and it may carry functions
+that build constraints. Mark it `@MustUseReturnValues` then: a constraint that such a function builds and nobody adds
+is reported like one of the library's, also where `-Xreturn-value-checker=full` is not set. On Kotlin 2.4 the
+annotation itself needs `-Xreturn-value-checker=check` or `full`: without that flag it is an error there.
+
+```kotlin
+data class Visit(val day: Int, val overnight: Boolean)
+
+@MustUseReturnValues
+class SymVisit(val day: IntTerm, val overnight: BoolTerm) : Symbolic<Visit> {
+    override fun read(model: Z3Model) = Visit(model.int(day), model[overnight])
+    infix fun endsBefore(other: SymVisit): BoolTerm = day + overnight.toInt() lt other.day
 }
 
-val start by named { name -> SymPos(int("${name}_x"), int("${name}_y")) }   // declares start_x and start_y
-s.add(start.x eq 3, start.y eq start.x + 1)
-val pos = s.solve().modelOrThrow()[start]                                    // Pos(3, 4)
+val stay by named { name -> SymVisit(int("${name}_day"), bool("${name}_overnight")) }   // stay_day and stay_overnight
+s.add(stay.day ge 1, stay.overnight, stay endsBefore SymVisit(int.of(3), bool.of(false)))
+val visit = s.solveUnique(stay.day, stay.overnight).modelOrThrow()[stay]                // Visit(day=1, overnight=true)
 ```
+
+`solveUnique` and `solutions` ask about terms, vectors and lists of terms, so the terms of a class of your own are
+listed one by one, as in the last line.
 
 A helper that declares variables, makes literals or folds a list (`int("x")`, `int.of(0)`, `xs.sum()`, `allOf(list)`)
 takes the `Z3` as its receiver: `fun Z3.total(xs: List<IntTerm>) = xs.sum()`. A helper that only combines terms is an
 ordinary function, because a term carries its `Z3`:
 `fun between(x: IntTerm, low: IntTerm, high: IntTerm) = (x ge low) and (x le high)`.
+
+## Variables by name
+
+A name is declared once in a `z3 { }`. A variable whose name comes from data, such as a point that several
+relations mention, is therefore kept in a map, and one local function declares it at its first mention and returns the
+same variable from then on:
+
+```kotlin
+val points = mutableMapOf<String, RealVec>()
+fun point(name: String) = points.getOrPut(name) { real.vec(name, 2) }
+for ((mid, a, b) in midpoints) s.add(point(mid) * 2 eq point(a) + point(b))   // midpoints: Triple("M", "A", "B"), ..
+```
+
+When the names are known beforehand, `val points = names.associateWith { real.vec(it, 2) }` declares them all, and
+`fun point(name: String) = points.getValue(name)` throws for a name that is not among them. `positionOf` in the
+[examples](src/test/kotlin/xyz/faber/z3/examples/Programs.kt) is a whole program of the first form.
 
 ## Getting the library
 
@@ -257,9 +329,11 @@ constraints exist, when the call had assumptions as in `solve(x gt 0)` (they are
 when the engine produced no core at all, as a solver built from a tactic does unless `unsat_core` is configured.
 
 From a model, `model[x]` has the term's own type (`BigInteger` for an Int term, `Rational` for a Real term, `Long` for
-an `int64`), and `model.int(x)` and `model.long(x)` are exact: they throw rather than truncate. A `Rational` is an
-exact fraction with `num`, `den`, `toIntExact()`, `toLongExact()` and `toDouble()`, so a Real term reads as an `Int`
-through `model[r].toIntExact()`, which throws for a fraction.
+an `int64`, a list of values for a vector), and `model.int(x)` and `model.long(x)` are exact: they throw rather than
+truncate. They read a Real term too, as the whole number it is: for a fraction `model.int(r)` throws
+`ArithmeticException` with a message that names the term and its value, such as
+`p_0 is 3/2, which is not a whole number.` `model.ints(..)` and `model.longs(..)` read a list of terms in the same
+way. A `Rational` is an exact fraction with `num`, `den`, `toIntExact()`, `toLongExact()` and `toDouble()`.
 
 A read of a term that Z3 leaves unevaluated throws `ArithmeticException`, for every sort that reads back as a Kotlin
 value: a quantified formula, which a model does not decide, the `floor` of an irrational value, or a Real term whose
@@ -278,16 +352,35 @@ as Z3's own expression.
 Uniqueness is always relative to the listed terms, which may be any terms, for instance a sum such as `x + y`. For
 an optimum, pin the objective to its optimal value on a plain solver and ask there.
 
-`solutions(x, y, limit = 5)` returns a list of at most `limit` models that differ in the listed terms; a list shorter
-than `limit` is complete, and a check that answers unknown throws `IncompleteEnumerationException`, which carries the
-models found so far.
+Vectors are listed like terms, `solveUnique(v, w)`, and so are lists of terms, `solveUnique(xs, ys)`: the answer is
+then about every coordinate and every term in them. One call takes terms, vectors or lists, and a mix goes through
+`terms`: a vector together with a single term is `solveUnique(v.terms + t)`, and every point of a map of vectors is
+`solveUnique(points.values.flatMap { it.terms })`. Lists that hold no term at all throw `IllegalArgumentException`.
+
+`modelOrThrow()` on the answer is the short form when only `Unique` will do, as in
+`s.solveUnique(v).modelOrThrow()[v]`. It throws `NoModelException` for `Unsat` and `Unknown`, as it does after
+`solve()`, and `NotUniqueException` for `Ambiguous` and `Undecided`. For an `Ambiguous` the message names the listed
+terms that differ, five of them at most, each with its two values, and it never prints a model:
+
+```
+The solution is not unique: 1 of the 2 terms asked about differs between two solutions.
+  p_1 = 1 or 1/2
+```
+
+A term is named when Z3 can tell that its two values differ: it cannot for a term that it leaves unevaluated, such as
+the `floor` of an irrational value. A long term or value is cut short, and where that hides what tells the two values
+apart, the line says so.
+
+`solutions(x, y, limit = 5)` returns a list of at most `limit` models that differ in the listed terms, which may be
+vectors or lists as well; a list shorter than `limit` is complete, and a check that answers unknown throws
+`IncompleteEnumerationException`, which carries the models found so far.
 
 Proving that no other solution exists can be far slower than finding one, above all in nonlinear integer arithmetic.
 The point that meets three moving points (`interceptor` in the examples) is `Unique` in a fraction of a second when
-the coordinates have one or two digits. With large coordinates Z3 still finds the point in under a second, but the
-second check has not been seen to finish, and the answer was `Undecided`. The `timeout` argument applies to each check
-and is best effort like every timeout: on that instance the second check stopped about a minute after its 30-second
-timeout.
+the coordinates have one or two digits. With large coordinates Z3 still finds the point in a second or two, but the
+second check has not been seen to finish, and the answer was `Undecided`. These are the times of a quiet machine: on a
+busy one the first check has taken minutes. The `timeout` argument applies to each check and is best effort like every
+timeout: on that instance the second check stopped a minute or more after its 30-second timeout.
 
 ## Bit-vectors
 
@@ -333,8 +426,9 @@ A test function is the exception: give it a block body, `@Test fun x() { z3 { ..
 `@Test fun x() = z3 { .. }` it returns whatever the block ends in, and JUnit silently skips a test function that
 returns a value.
 
-A term, model or engine that is used after its block throws Z3's `Context closed`, and a term that is handed to an
-engine or a model of another `Z3` throws `IllegalArgumentException`.
+A term, model or engine that is used after its block throws Z3's `Context closed`, a term or a vector that an
+operator combines with one of another block throws Z3's `Context mismatch`, and a term that is handed to an engine or
+a model of another `Z3` throws `IllegalArgumentException`.
 
 The block is inline, so `return` works inside it. For the same reason, never put `z3 { }` around a `yield` in a
 `sequence { }`: a sequence that is abandoned half way never reaches the end of the block, and its context, about 17 MB

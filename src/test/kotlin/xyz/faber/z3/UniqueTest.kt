@@ -1,6 +1,7 @@
 package xyz.faber.z3
 
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -53,8 +54,7 @@ class UniqueTest {
 
     @Test fun `three moving points are met by one moving point only`() {
         // Built backwards from the solution: a point that starts at `start` and moves with `velocity` meets target i at
-        // times[i], so a target with velocity w starts at start + times[i] * (velocity - w). UniqueSlowTest has the same
-        // with large numbers.
+        // times[i], so a target with velocity w starts at start + times[i] * (velocity - w).
         val start = listOf(5L, -2, 9); val velocity = listOf(2L, -5, 4)
         val times = listOf(2L, 4, 7)
         val targetVelocities = listOf(listOf(1L, -2, 0), listOf(-2L, 3, 1), listOf(4L, 0, -3))
@@ -76,6 +76,7 @@ class UniqueTest {
             val undecided = assertIs<Undecided>(s.solveUnique(p, timeout = 200.milliseconds))
             assertEquals(true, undecided.model[p]); assertTrue(undecided.reason.isNotEmpty())
             assertEquals(0, s.raw.numScopes)
+            assertFailsWith<NotUniqueException> { undecided.modelOrThrow() }   // it has a model, and modelOrThrow does not give it
         }
     }
 
@@ -150,6 +151,48 @@ class UniqueTest {
             val s = solver(); val x by int; val free by int; val flag by bool
             s.add(x eq 1)                                                       // the model has no entry for free or flag
             assertIs<Ambiguous>(s.solveUnique(free)); assertEquals(2, s.solutions(flag, limit = 5).size)
+        }
+    }
+
+    /** The lines of what modelOrThrow says about an answer that is not unique. */
+    private fun notUnique(answer: UniqueOutcome): List<String> =
+        assertFailsWith<NotUniqueException> { answer.modelOrThrow() }.message.orEmpty().lines()
+
+    @Test fun `every listed vector and every listed list of terms is asked about`() {
+        z3 {
+            // Only the last coordinate of q is free: an answer that left out a vector, a list or a coordinate would be Unique.
+            val s = solver(); val p = real.vec("p", 2); val q = real.vec("q", 2)
+            s.add(p eq real.vecOf(1, 3), q[0] eq 1)
+            for ((a, b) in listOf(p to q, q to p)) {
+                assertIs<Ambiguous>(s.solveUnique(a, b)); assertIs<Ambiguous>(s.solveUnique(a.terms, b.terms))
+            }
+        }
+    }
+
+    @Test fun `no terms at all is refused`() {
+        z3 {
+            val s = solver()
+            assertFailsWith<IllegalArgumentException> { s.solveUnique(emptyList<IntTerm>()) }
+        }
+    }
+
+    @Test fun `solutions lists the models that differ in a vector's coordinates`() {
+        z3 {
+            val s = solver(); val v = int.vec("v", 2); val w = int.vec("w", 1)
+            s.add(v[0] inRange 1..3, v[1] inRange 0..1, w[0] inRange 0..1)
+            // Twelve: a form that left out a vector, a list or a coordinate would list fewer, and a list shorter than the limit counts as complete.
+            assertEquals(12, s.solutions(v, w, limit = 20).size); assertEquals(12, s.solutions(v.terms, w.terms, limit = 20).size)
+        }
+    }
+
+    @Test fun `an ambiguous answer names the terms that differ, with both values as the model reads them`() {
+        z3 {
+            val s = solver(); val p = real.vec("p", 2); val b by int8
+            s.add(p[0] eq 1, anyOf(p[1] eq 1, p[1] * 2 eq 1), anyOf(b eq -1, b eq -2))
+            val lines = notUnique(s.solveUnique(p))
+            assertEquals("The solution is not unique: 1 of the 2 terms asked about differs between two solutions.", lines[0])
+            assertContains(listOf("  p_1 = 1 or 1/2", "  p_1 = 1/2 or 1"), lines[1]); assertEquals(2, lines.size)
+            assertContains(listOf("  b = -1 or -2", "  b = -2 or -1"), notUnique(s.solveUnique(b))[1])   // Z3's own text is 255 and 254
         }
     }
 }

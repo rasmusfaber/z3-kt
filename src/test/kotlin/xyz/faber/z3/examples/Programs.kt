@@ -9,24 +9,21 @@ data class Vec(val x: Long, val y: Long, val z: Long)
 /** A point that moves in a straight line at a constant velocity: at time t it is at start + t * velocity. */
 data class Moving(val start: Vec, val velocity: Vec)
 
-// Nonlinear integer arithmetic on a plain solver. One more point is to meet each of the moving points in targets, at
-// a whole time that is not negative. Where it starts and how fast it moves are unknown, and so are the meeting times,
-// so every equation multiplies two unknowns. Three targets pin the point down.
+// Nonlinear integer arithmetic on a plain solver, with vectors. One more point is to meet each of the moving points in
+// targets, at a whole time that is not negative. Where it starts and how fast it moves are unknown, and so are the
+// meeting times, so every equation multiplies two unknowns. A position and a velocity are vectors of three terms, so
+// each meeting is one equation. Three targets pin the point down.
 fun interceptor(targets: List<Moving>): Moving = z3 {
     val s = solver()
-    val x by int; val y by int; val z by int
-    val vx by int; val vy by int; val vz by int
+    val start = int.vec("start", 3); val velocity = int.vec("velocity", 3)
+    fun constant(v: Vec) = int.vecOf(v.x, v.y, v.z)
     for ((i, target) in targets.withIndex()) {
         val t = int("t$i")
-        s.add(
-            t ge 0,
-            x + t * vx eq target.start.x + t * target.velocity.x,
-            y + t * vy eq target.start.y + t * target.velocity.y,
-            z + t * vz eq target.start.z + t * target.velocity.z,
-        )
+        s.add(t ge 0, start + t * velocity eq constant(target.start) + t * constant(target.velocity))
     }
     val m = s.solve().modelOrThrow()
-    Moving(Vec(m.long(x), m.long(y), m.long(z)), Vec(m.long(vx), m.long(vy), m.long(vz)))
+    fun value(v: IntVec) = m.longs(v.terms).let { (x, y, z) -> Vec(x, y, z) }
+    Moving(value(start), value(velocity))
 }
 
 // An integer programme on an optimizer, with every outcome handled. A rota: patterns[p] lists the days that shift
@@ -90,11 +87,6 @@ fun smallestInput(program: List<String>, output: String, target: Long): Long? = 
 
 data class Position(val x: Rational, val y: Rational)
 
-/** A point whose coordinates are unknowns. It reads back from a model as a [Position]. */
-data class SymPosition(val x: RealTerm, val y: RealTerm) : Symbolic<Position> {
-    override fun read(model: Z3Model) = Position(model[x], model[y])
-}
-
 /** Something that is known about points in the plane, which have names. */
 sealed interface Relation
 
@@ -107,30 +99,28 @@ data class Parallelogram(val a: String, val b: String, val c: String, val d: Str
 /** [point] divides the segment from [from] to [to] in the ratio [m] : [n]. It lies [m] parts from the one end and [n] parts from the other, so 1 : 1 is the midpoint. */
 data class Divides(val point: String, val from: String, val to: String, val m: Int, val n: Int) : Relation
 
-// Linear real arithmetic with a class of terms of one's own, and a uniqueness check. The result is the position of
-// the point called wanted when the relations allow one position only, and null when they allow several.
+// Linear real arithmetic on vectors, and a uniqueness check. A point is a vector of two unknowns, so each relation is
+// written once and not once per coordinate, and it is declared when a relation first mentions its name. The result is
+// the position of the point called wanted when the relations allow one position only, and null when they allow several.
 fun positionOf(relations: List<Relation>, wanted: String): Position? = z3 {
     val s = solver()
-    val points = mutableMapOf<String, SymPosition>()
-    fun point(name: String) = points.getOrPut(name) { SymPosition(real("${name}_x"), real("${name}_y")) }
+    val points = mutableMapOf<String, RealVec>()
+    fun point(name: String) = points.getOrPut(name) { real.vec(name, 2) }
     for (relation in relations) when (relation) {
-        is Fixed -> {
-            val p = point(relation.point)
-            s.add(p.x eq relation.x, p.y eq relation.y)
-        }
+        is Fixed -> s.add(point(relation.point) eq real.vecOf(relation.x, relation.y))
         is Parallelogram -> {
             val a = point(relation.a); val b = point(relation.b); val c = point(relation.c); val d = point(relation.d)
-            s.add(a.x + c.x eq b.x + d.x, a.y + c.y eq b.y + d.y)           // the diagonals cut each other in half
+            s.add(a + c eq b + d)                                           // the diagonals cut each other in half
         }
         is Divides -> {
             val p = point(relation.point); val a = point(relation.from); val b = point(relation.to)
             val m = relation.m; val n = relation.n
-            s.add(p.x * (m + n) eq a.x * n + b.x * m, p.y * (m + n) eq a.y * n + b.y * m)
+            s.add(p * (m + n) eq a * n + b * m)
         }
     }
     val target = point(wanted)
-    when (val r = s.solveUnique(target.x, target.y)) {
-        is Unique -> r.model[target]
+    when (val r = s.solveUnique(target)) {
+        is Unique -> r.model[target].let { (x, y) -> Position(x, y) }
         is Ambiguous -> null
         is Undecided -> throw IllegalStateException("uniqueness not proven: ${r.reason}")
         is Unsat -> throw IllegalStateException("The relations contradict each other.")
