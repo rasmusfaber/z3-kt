@@ -388,6 +388,17 @@ fun solverMembers(s: Z3Solver, x: IntTerm, y: IntTerm, p: BoolTerm, r: RealTerm,
     return outcomes + unique + models + incomplete
 }
 
+fun uniqueInVectorsAndLists(s: Z3Solver, v: IntVec, w: RealVec, xs: List<IntTerm>, flags: Set<BoolTerm>, t: IntTerm): List<Any> {
+    val unique: List<UniqueOutcome> = listOf(
+        s.solveUnique(v), s.solveUnique(v, w), s.solveUnique(v, w, v, timeout = 5.seconds),
+        s.solveUnique(xs), s.solveUnique(xs, flags), s.solveUnique(xs, flags, xs, timeout = 5.seconds),
+        s.solveUnique(v.terms + t),   // a vector together with a single term
+    )
+    val models: List<Z3Model> = s.solutions(v, limit = 10) + s.solutions(v, w, limit = 10, timeout = 5.seconds) +
+        s.solutions(xs, limit = 10) + s.solutions(xs, flags, limit = 10, timeout = 5.seconds)
+    return unique + models
+}
+
 fun optimizerMembers(o: Z3Optimizer, x: IntTerm, r: RealTerm, b: BvTerm<Byte>, u: BvTerm<BigInteger>, p: BoolTerm): List<OptOutcome> {
     o.minimize(x); o.minimize(r); o.minimize(b); o.minimize(u)
     o.maximize(x); o.maximize(r); o.maximize(b); o.maximize(u)
@@ -440,6 +451,18 @@ fun modelsOf(o: Outcome, p: OptOutcome): List<Any?> {
     }
     return listOf(refused, o.modelOrThrow(), o.modelOrNull(), p.modelOrThrow(), p.modelOrNull())
 }
+
+fun modelOf(u: UniqueOutcome): Z3Model? = try {
+    u.modelOrThrow()
+} catch (e: NotUniqueException) {
+    val notUnique: UniqueOutcome = e.outcome
+    println("$notUnique: ${e.message}")
+    null
+} catch (e: NoModelException) {
+    null
+}
+
+fun notUnique(u: UniqueOutcome): IllegalStateException = NotUniqueException(u, "not unique")
 
 // ---- reading values
 
