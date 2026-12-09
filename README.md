@@ -426,8 +426,9 @@ A test function is the exception: give it a block body, `@Test fun x() { z3 { ..
 `@Test fun x() = z3 { .. }` it returns whatever the block ends in, and JUnit silently skips a test function that
 returns a value.
 
-A term, model or engine that is used after its block throws Z3's `Context closed`, and a term that is handed to an
-engine or a model of another `Z3` throws `IllegalArgumentException`.
+A term, model or engine that is used after its block throws Z3's `Context closed`, a term or a vector that an
+operator combines with one of another block throws Z3's `Context mismatch`, and a term that is handed to an engine or
+a model of another `Z3` throws `IllegalArgumentException`.
 
 The block is inline, so `return` works inside it. For the same reason, never put `z3 { }` around a `yield` in a
 `sequence { }`: a sequence that is abandoned half way never reaches the end of the block, and its context, about 17 MB

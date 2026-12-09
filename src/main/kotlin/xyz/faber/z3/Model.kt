@@ -43,15 +43,10 @@ class Z3Model internal constructor(val z3: Z3, val raw: Model) {
     override fun toString(): String = raw.toString()
 }
 
-// The four readers below are extensions, where the readers of integers are members. A member is tried first, so an
-// argument that takes its type from the parameter (a lambda, `emptyList()`) still means integers, and a reader of
-// the caller's own for a real term, which a project had to write before these existed, is still the one called.
+// These four readers are extensions, where the readers of integers are members. As members they would make an argument
+// with no type of its own (a lambda, `emptyList()`) ambiguous and would be called in place of a caller's own reader.
 
-/**
- * A real value as a whole number, exact as the readers of integers are: ArithmeticException unless the value is whole
- * and in range. For a term the message names it and its value, `p_0 is 3/2, which is not a whole number.`; any other
- * [Symbolic] has no name, so there it is the value alone. A value that may be irrational is read with [Z3Model.double].
- */
+/** A real value as a whole number: ArithmeticException unless it is whole and in range. [Z3Model.double] reads any real value. */
 @JvmName("intOfReal") fun Z3Model.int(term: Symbolic<Rational>): Int = whole(term, 31, "an Int").toInt()
 @JvmName("longOfReal") fun Z3Model.long(term: Symbolic<Rational>): Long = whole(term, 63, "a Long").toLong()
 @JvmName("intsOfReal") fun Z3Model.ints(terms: Iterable<Symbolic<Rational>>): List<Int> = terms.map { int(it) }
