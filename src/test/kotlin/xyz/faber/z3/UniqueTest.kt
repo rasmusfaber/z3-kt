@@ -402,6 +402,18 @@ class UniqueTest {
         assertContains(listOf("  y = 2 or 3", "  y = 3 or 2"), lines[1]); assertEquals(2, lines.size)
     }
 
+    @Test fun `an answer without an optimum still throws NoModelException after the block has ended`() {
+        val (unbounded, notAttained) = z3 {
+            val x by int; val r by real
+            val up = optimizer(); up.add(x ge 0); up.maximize(x)
+            val strict = optimizer(); strict.add(r lt 5); strict.maximize(r)
+            up.solve() to strict.solve()
+        }
+        assertEquals("Unbounded: the objective has no bound, so there is no optimum.", assertFailsWith<NoModelException> { unbounded.modelOrThrow() }.message)
+        val message = assertFailsWith<NoModelException> { notAttained.modelOrThrow() }.message.orEmpty()
+        assertTrue(message.startsWith("NotAttained: the objective approaches 5 "), message)
+    }
+
     @Test fun `the message of NoModelException says what happened and prints no model`() {
         z3 {
             val x by int; val r by real

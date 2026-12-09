@@ -403,8 +403,8 @@ class NoModelException(val outcome: OptOutcome) : IllegalStateException(
         is Unsat -> "Unsat: the constraints cannot all hold." +
             if (outcome.core.isEmpty()) "" else " The labelled constraints involved: ${outcome.core.joinToString()}."
         is Unknown -> "Unknown: Z3 gave up with the reason \"${outcome.reason}\"."
-        is Unbounded -> "Unbounded: the objective ${brief(outcome.objective)} has no bound, so there is no optimum."
-        is NotAttained -> "NotAttained: the objective ${brief(outcome.objective)} approaches ${outcome.exactLimit ?: outcome.limit} " +
+        is Unbounded -> "Unbounded: the objective${named(outcome.objective)} has no bound, so there is no optimum."
+        is NotAttained -> "NotAttained: the objective${named(outcome.objective)} approaches ${outcome.exactLimit ?: outcome.limit} " +
             "and never reaches it, so there is no optimum."
     }
 )
@@ -445,6 +445,9 @@ private fun differences(ambiguous: Ambiguous, terms: List<Term<*>>): String {
     val rest = if (differing.size > 5) listOf("  and ${differing.size - 5} more") else emptyList()
     return (listOf("The solution is not unique: $count between two solutions.") + listed + rest).joinToString("\n")
 }
+
+/** " x" for the objective x, and nothing once its Z3 is closed: the text of a term is a raw call, which throws then. */
+private fun named(objective: Term<*>): String = try { " " + brief(objective) } catch (_: Exception) { "" }
 
 /** The text of a term or of a value as a message shows it: on one line and no longer than 80 characters. */
 private fun brief(shown: Any?): String = shown.toString().replace(Regex("\\s+"), " ").let { if (it.length <= 80) it else it.take(77) + "..." }
