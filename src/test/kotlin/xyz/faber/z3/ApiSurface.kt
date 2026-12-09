@@ -138,6 +138,33 @@ fun realOps(r: RealTerm, q: RealTerm, x: IntTerm): List<Term<*>> {
     return arithmetic + comparisons + floor
 }
 
+// ---- vectors of Int or Real terms
+
+fun vectors(m: Z3Model) = z3 {
+    val p: IntVec = int.vec("p", 3)
+    val q: RealVec = real.vec("q", 2)
+    val origin: RealVec by named { real.vec(it, 2) }
+    val fromList: TermVec<IntTerm, BigInteger> = TermVec(int.list("xs", 3))
+    val constants: Pair<IntVec, RealVec> = int.vecOf(1, 2L, BigInteger.TEN) to real.vecOf(1, BigDecimal("0.5"))
+    val t by int; val k by real
+    val ints: List<IntVec> = listOf(p + fromList, p - fromList, -p, p * 2, p * BigInteger.TEN, 2 * p, 3L * p, p * t, t * p)
+    val reals: List<RealVec> = listOf(q + origin, q - origin, -q, q * BigDecimal("0.5"), BigDecimal("0.5") * q, q * k, k * q)
+    val comparisons: List<BoolTerm> = listOf(p eq fromList, p neq fromList, p * 2 eq constants.first, q neq constants.second)
+    val coordinates: List<IntTerm> = p.terms + p[0]
+    val size: Int = p.size
+    val values: List<BigInteger> = m[p]
+    val realValues: List<Rational> = q.read(m)
+    val rows: List<List<BigInteger>> = m[listOf(p, fromList)]
+    val whole: List<Int> = m.ints(p.terms)
+    val total: IntTerm = p.terms.sum()
+    val structural: Boolean = p == fromList
+    listOf(ints, reals, comparisons, coordinates, size, values, realValues, rows, whole, total, structural, p.hashCode(), p.toString())
+}
+
+// A helper over vectors of either sort.
+fun <T : ArithTerm<T, V>, V> evenlySpaced(a: TermVec<T, V>, b: TermVec<T, V>, c: TermVec<T, V>): BoolTerm = b * 2 eq a + c
+fun <T : ArithTerm<T, V>, V> pairOf(sort: Vars<T>, name: String): TermVec<T, V> = sort.vec(name, 2)
+
 // ---- bit-vectors
 
 fun bvLiteralOperands() = z3 {
