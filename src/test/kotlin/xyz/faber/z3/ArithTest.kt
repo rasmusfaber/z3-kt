@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class ArithTest {
     @Test fun `conversions between sorts are explicit and exact`() {
@@ -77,6 +78,10 @@ class ArithTest {
             assertEquals("p_0 is 3/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.long(p[0]) }.message)
             assertEquals("(+ p_0 p_1) is 7/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.int(p[0] + p[1]) }.message)
             assertEquals(2, m.int(p[1]))
+            val long = (1..40).fold(p[0]) { sum, i -> sum + p[0] * i }         // a term of many lines is shown on one, cut
+            val cut = assertFailsWith<ArithmeticException> { m.int(long) }.message.orEmpty()
+            assertEquals(1, cut.lines().size, cut); assertTrue(cut.startsWith("(+ p_0 (* p_0 1"), cut)
+            assertTrue(cut.endsWith("... is 2463/2, which is not a whole number."), cut)
             val bare: Symbolic<Rational> = Symbolic { model -> model[p[0]] }   // no term: it has a value and no name
             assertEquals("3/2 is not a whole number.", assertFailsWith<ArithmeticException> { m.int(bare) }.message)
             assertEquals("3/2 is not a whole number.", assertFailsWith<ArithmeticException> { m.long(bare) }.message)
@@ -127,6 +132,8 @@ class ArithTest {
                 assertContains(e.message.orEmpty(), "diagonal: (root-obj ")   // the term, then the value as Z3 writes it
                 assertContains(e.message.orEmpty(), "model.double")
             }
+            val bare: Symbolic<Rational> = Symbolic { model -> model[diagonal] }   // no term: the value, and no name before it
+            assertTrue(assertFailsWith<ArithmeticException> { m.int(bare) }.message.orEmpty().startsWith("(root-obj "))
             assertEquals(1.4142135623730951, m.double(diagonal), 1e-12)
         }
     }

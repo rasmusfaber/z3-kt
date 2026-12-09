@@ -133,7 +133,7 @@ class TheoriesTest {
         }
     }
 
-    // Three snippets of the README, with the values that its comments state.
+    // Snippets of the README, with the values that its comments state.
 
     @Test fun `named gives a class of terms a by-delegate`() {
         z3 {

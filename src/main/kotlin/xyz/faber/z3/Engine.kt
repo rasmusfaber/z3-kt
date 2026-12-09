@@ -450,7 +450,7 @@ private fun differences(ambiguous: Ambiguous, terms: List<Term<*>>): String {
 private fun named(objective: Term<*>): String = try { " " + brief(objective) } catch (_: Exception) { "" }
 
 /** The text of a term or of a value as a message shows it: on one line and no longer than 80 characters. */
-private fun brief(shown: Any?): String = shown.toString().replace(Regex("\\s+"), " ").let { if (it.length <= 80) it else it.take(77) + "..." }
+internal fun brief(shown: Any?): String = shown.toString().replace(Regex("\\s+"), " ").let { if (it.length <= 80) it else it.take(77) + "..." }
 
 /** Z3's "no timeout" is 4294967295, which as the Java `int` a parameter takes is -1. */
 private const val NO_TIMEOUT = -1

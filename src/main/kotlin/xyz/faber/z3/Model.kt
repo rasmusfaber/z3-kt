@@ -49,14 +49,14 @@ class Z3Model internal constructor(val z3: Z3, val raw: Model) {
         val value = try {
             get(term)
         } catch (e: ArithmeticException) {   // the read itself refuses an irrational value: its message shows the value, not the term
-            throw if (term is Term<*>) ArithmeticException("$term: ${e.message}").also { it.initCause(e) } else e
+            throw if (term is Term<*>) ArithmeticException("${brief(term)}: ${e.message}").also { it.initCause(e) } else e
         }
         val refusal = when {
             value.den != BigInteger.ONE -> "is not a whole number."
             value.num.bitLength() > bits -> "does not fit in $type."
             else -> return value.num
         }
-        throw ArithmeticException(if (term is Term<*>) "$term is $value, which $refusal" else "$value $refusal")
+        throw ArithmeticException(if (term is Term<*>) "${brief(term)} is $value, which $refusal" else "$value $refusal")
     }
 
     /** Works for any real value, including an irrational one, for which `model[term]` throws. */

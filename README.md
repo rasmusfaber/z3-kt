@@ -196,8 +196,8 @@ ordinary function, because a term carries its `Z3`:
 
 ## Variables by name
 
-A name is declared once in a `z3 { }`. A variable whose name comes from data, such as a point that several lines of
-an input mention, is therefore kept in a map, and one local function declares it at its first mention and returns the
+A name is declared once in a `z3 { }`. A variable whose name comes from data, such as a point that several
+relations mention, is therefore kept in a map, and one local function declares it at its first mention and returns the
 same variable from then on:
 
 ```kotlin
@@ -371,7 +371,7 @@ Proving that no other solution exists can be far slower than finding one, above 
 The point that meets three moving points (`interceptor` in the examples) is `Unique` in a fraction of a second when
 the coordinates have one or two digits. With large coordinates Z3 still finds the point in a second or two, but the
 second check has not been seen to finish, and the answer was `Undecided`. The `timeout` argument applies to each check
-and is best effort like every timeout: on that instance the second check stopped about a minute after its 30-second
+and is best effort like every timeout: on that instance the second check stopped a minute or more after its 30-second
 timeout.
 
 ## Bit-vectors
