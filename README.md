@@ -52,8 +52,8 @@ booleans, a vector plus a number or a list and a `when` that forgets `Unknown` d
 
 1. **`==` between two terms compiles, and it is structural.** It asks whether the two are the same expression and
    answers on the spot, so `if (a == b)` is silently wrong. Write `ite(a eq b, ..)`. A vector and a data class made of
-   terms compare in the same way, and neither is ever equal to a plain Kotlin value: for a vector `p`,
-   `p == Pos(1, 2)` compiles and is false, where `p eq int.vecOf(1, 2)` was meant.
+   terms compare in the same way, and neither is ever equal to a plain Kotlin value: for a vector `p` and a data
+   class `Pos` of your own, `p == Pos(1, 2)` compiles and is false, where `p eq int.vecOf(1, 2)` was meant.
 
    ```kotlin
    val fee = if (x == y) int.of(0) else int.of(5)   // always 5; what was meant is ite(x eq y, int.of(0), 5)
@@ -142,16 +142,17 @@ In `ite` at least one branch is a term: `ite(p, 1, 0)` does not compile, because
 literals have, so write `ite(p, int.of(1), 0)`. A boolean branch is always a term, `bool.of(true)`.
 
 A vector is several Int or Real terms that are used as one value, such as the coordinates of a point. Its operators
-work coordinate by coordinate, so a relation between points is written once and not once for each coordinate:
+work coordinate by coordinate, so a relation between points is written once and not once for each coordinate.
+`real.vec` gives a `RealVec` and `int.vec` an `IntVec`, and both are a `TermVec`.
 
 ```kotlin
-val a = real.vec("a", 2); val b = real.vec("b", 2)       // a_0, a_1 and b_0, b_1; int.vec likewise
+val a = real.vec("a", 2); val d = real.vec("d", 2)       // a_0, a_1 and d_0, d_1; int.vec likewise
 val mid by named { real.vec(it, 2) }                     // named after the property: mid_0 and mid_1
-s.add(a eq real.vecOf(1, 2), b - a eq real.vecOf(4, 1))  // a constant becomes a vector with vecOf
-s.add(mid * 2 eq a + b)                                  // + - and unary minus, * by a number or a term, eq and neq
+s.add(a eq real.vecOf(1, 2), d - a eq real.vecOf(4, 1))  // a constant becomes a vector with vecOf
+s.add(mid * 2 eq a + d)                                  // + - and unary minus, * by a number or a term, eq and neq
 val m = s.solve().modelOrThrow()
 val middle: List<Rational> = m[mid]                      // [3, 5/2]
-val corner: List<Int> = m.ints(b.terms)                  // [5, 3]; b.terms is the list of coordinates, b[0] the first
+val corner: List<Int> = m.ints(d.terms)                  // [5, 3]; d.terms is the list of coordinates, d[0] the first
 ```
 
 The one rule is that a vector combines only with a vector of the same sort. `a + 1`, `a + x` for a single term,
@@ -161,6 +162,9 @@ The one rule is that a vector combines only with a vector of the same sort. `a +
 `a.terms` is the list. A vector is of Int or Real terms only, so `int8.vec(..)` and `bool.vec(..)` do not compile, and
 the compiler's first line there, `Cannot infer type for type parameter 'V'. Specify it explicitly.`, advises the wrong
 fix.
+
+A name is declared once, so a vector for each pass of a loop or each call of a helper is `real.vec("step$i", 2)`, with
+the pass in the name, or `TermVec(List(2) { real.fresh("step") })`.
 
 Give a point `real` coordinates unless every point is known to be whole. With `int` coordinates the constraints are
 unsat as soon as they force one point to be fractional, a midpoint for example, and a Real coordinate that is whole
@@ -350,8 +354,8 @@ an optimum, pin the objective to its optimal value on a plain solver and ask the
 
 Vectors are listed like terms, `solveUnique(v, w)`, and so are lists of terms, `solveUnique(xs, ys)`: the answer is
 then about every coordinate and every term in them. One call takes terms, vectors or lists, and a mix goes through
-`terms`: a vector together with a single term is `solveUnique(v.terms + t)`. Lists that hold no term at all throw
-`IllegalArgumentException`.
+`terms`: a vector together with a single term is `solveUnique(v.terms + t)`, and every point of a map of vectors is
+`solveUnique(points.values.flatMap { it.terms })`. Lists that hold no term at all throw `IllegalArgumentException`.
 
 `modelOrThrow()` on the answer is the short form when only `Unique` will do, as in
 `s.solveUnique(v).modelOrThrow()[v]`. It throws `NoModelException` for `Unsat` and `Unknown`, as it does after
@@ -363,6 +367,10 @@ The solution is not unique: 1 of the 2 terms asked about differs between two sol
   p_1 = 1 or 1/2
 ```
 
+A term is named when Z3 can tell that its two values differ: it cannot for a term that it leaves unevaluated, such as
+the `floor` of an irrational value. A long term or value is cut short, and where that hides what tells the two values
+apart, the line says so.
+
 `solutions(x, y, limit = 5)` returns a list of at most `limit` models that differ in the listed terms, which may be
 vectors or lists as well; a list shorter than `limit` is complete, and a check that answers unknown throws
 `IncompleteEnumerationException`, which carries the models found so far.
@@ -370,9 +378,9 @@ vectors or lists as well; a list shorter than `limit` is complete, and a check t
 Proving that no other solution exists can be far slower than finding one, above all in nonlinear integer arithmetic.
 The point that meets three moving points (`interceptor` in the examples) is `Unique` in a fraction of a second when
 the coordinates have one or two digits. With large coordinates Z3 still finds the point in a second or two, but the
-second check has not been seen to finish, and the answer was `Undecided`. The `timeout` argument applies to each check
-and is best effort like every timeout: on that instance the second check stopped a minute or more after its 30-second
-timeout.
+second check has not been seen to finish, and the answer was `Undecided`. These are the times of a quiet machine: on a
+busy one the first check has taken minutes. The `timeout` argument applies to each check and is best effort like every
+timeout: on that instance the second check stopped a minute or more after its 30-second timeout.
 
 ## Bit-vectors
 

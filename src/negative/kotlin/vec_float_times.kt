@@ -1,4 +1,4 @@
-// EXPECT-ERROR: A Double or Float is not an exact number
+// EXPECT-ERROR: A Double or Float is not an exact number, so it cannot scale a vector
 // A Float scalar on a vector, on the left.
 import xyz.faber.z3.*
 

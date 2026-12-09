@@ -1,4 +1,4 @@
-// EXPECT-ERROR: None of the following candidates is applicable
+// EXPECT-ERROR: actual type is 'IntTerm', but 'TermVec<*, *>' was expected
 // One call takes terms, vectors or lists; a vector together with a term is solveUnique(v.terms + t).
 import xyz.faber.z3.*
 

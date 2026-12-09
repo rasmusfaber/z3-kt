@@ -149,16 +149,28 @@ class TheoriesTest {
     @Test fun `a relation between points is written once with vectors`() {
         z3 {
             val s = solver()
-            val a = real.vec("a", 2); val b = real.vec("b", 2)
+            val xs = int.list("b", 3)                                           // the README declares these first, in the same z3 { }
+            val a = real.vec("a", 2); val d = real.vec("d", 2)
             val mid by named { real.vec(it, 2) }
-            s.add(a eq real.vecOf(1, 2), b - a eq real.vecOf(4, 1))
-            s.add(mid * 2 eq a + b)
+            s.add(a eq real.vecOf(1, 2), d - a eq real.vecOf(4, 1))
+            s.add(mid * 2 eq a + d)
             val m = s.solve().modelOrThrow()
             val middle: List<Rational> = m[mid]
-            val corner: List<Int> = m.ints(b.terms)
+            val corner: List<Int> = m.ints(d.terms)
             assertEquals("[3, 5/2]", middle.toString()); assertEquals(listOf(5, 3), corner)
-            assertEquals(listOf("a_0", "a_1", "mid_0", "mid_1"), (a.terms + mid.terms).map { it.toString() })
-            assertEquals(5, m.int(b[0]))
+            assertEquals(listOf("a_0", "a_1", "d_0", "d_1", "mid_0", "mid_1"), (a.terms + d.terms + mid.terms).map { it.toString() })
+            assertEquals(5, m.int(d[0])); assertEquals("b_0", xs[0].toString())
+        }
+    }
+
+    @Test fun `a vector for each pass of a loop has the pass in its name or is made of fresh terms`() {
+        z3 {
+            val s = solver()
+            val steps = List(3) { i -> real.vec("step$i", 2) } + List(3) { TermVec(List(2) { real.fresh("step") }) }
+            assertEquals("[step1_0, step1_1]", steps[1].toString())
+            assertEquals(12, steps.flatMap { it.terms }.toSet().size)           // twelve variables, none declared twice
+            for ((i, step) in steps.withIndex()) s.add(step eq real.vecOf(i, i + 1))
+            assertEquals(listOf(Rational(5), Rational(6)), s.solve().modelOrThrow()[steps[5]])
         }
     }
 
@@ -172,6 +184,8 @@ class TheoriesTest {
             s.add(point("A") eq real.vecOf(0, 0), point("B") eq real.vecOf(4, 2))
             assertEquals(listOf(Rational(1), Rational(1, 2)), s.solveUnique(point("N")).modelOrThrow()[point("N")])
             assertEquals(setOf("M", "A", "B", "N"), points.keys)
+            val all = s.solveUnique(points.values.flatMap { it.terms }).modelOrThrow()   // every point of the map
+            assertEquals(listOf(Rational(2), Rational(1)), all[point("M")])
         }
         z3 {
             val points = listOf("A", "B").associateWith { real.vec(it, 2) }    // the names are known beforehand

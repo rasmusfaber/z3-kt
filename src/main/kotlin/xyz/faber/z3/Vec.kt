@@ -60,8 +60,8 @@ class TermVec<T : ArithTerm<T, V>, V>(terms: List<T>) : Symbolic<List<V>> {
         return TermVec(terms.map { it * scalar })
     }
     operator fun times(scalar: Number): TermVec<T, V> = TermVec(terms.map { it * scalar })
-    @Deprecated(NO_DOUBLE, level = DeprecationLevel.ERROR) operator fun times(scalar: Double): TermVec<T, V> = TODO()
-    @Deprecated(NO_DOUBLE, level = DeprecationLevel.ERROR) operator fun times(scalar: Float): TermVec<T, V> = TODO()
+    @Deprecated(NO_DOUBLE_ON_VEC, level = DeprecationLevel.ERROR) operator fun times(scalar: Double): TermVec<T, V> = TODO()
+    @Deprecated(NO_DOUBLE_ON_VEC, level = DeprecationLevel.ERROR) operator fun times(scalar: Float): TermVec<T, V> = TODO()
 
     /** Holds when every coordinate is equal. */
     infix fun eq(other: TermVec<T, V>): BoolTerm = z3.allOf(zip(other) { a, b -> a eq b })
@@ -84,7 +84,10 @@ typealias RealVec = TermVec<RealTerm, Rational>
  * `real.vec("p", 2)`: the variables `p_0` and `p_1` as a vector, declared as [Vars.list] declares them.
  * `val p by named { real.vec(it, 2) }` names the vector after the property.
  */
-fun <T : ArithTerm<T, V>, V> Vars<T>.vec(name: String, n: Int): TermVec<T, V> = TermVec(list(name, n))
+fun <T : ArithTerm<T, V>, V> Vars<T>.vec(name: String, n: Int): TermVec<T, V> {
+    require(n >= 1) { "A vector has at least one coordinate, but \"$name\" is to have $n coordinates." }   // before anything is declared
+    return TermVec(list(name, n))
+}
 
 /**
  * `int.vecOf(3, 4)`: a vector of constants. Each number is exact or rejected when the line runs. That holds for a
@@ -101,7 +104,7 @@ operator fun <T : ArithTerm<T, V>, V> T.times(v: TermVec<T, V>): TermVec<T, V> {
     return TermVec(v.terms.map { this * it })
 }
 
-@Deprecated(NO_DOUBLE, level = DeprecationLevel.ERROR)
+@Deprecated(NO_DOUBLE_ON_VEC, level = DeprecationLevel.ERROR)
 operator fun <T : ArithTerm<T, V>, V> Double.times(v: TermVec<T, V>): TermVec<T, V> = TODO()
-@Deprecated(NO_DOUBLE, level = DeprecationLevel.ERROR)
+@Deprecated(NO_DOUBLE_ON_VEC, level = DeprecationLevel.ERROR)
 operator fun <T : ArithTerm<T, V>, V> Float.times(v: TermVec<T, V>): TermVec<T, V> = TODO()

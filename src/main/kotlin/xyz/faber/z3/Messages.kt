@@ -21,6 +21,11 @@ internal const val NO_DOUBLE =
     "A Double or Float is not an exact number, so it cannot be an operand of an Int or Real term. " +
         "On a Real term write r / 3, or BigDecimal(\"0.1\") built from a string; on an Int term use a whole number."
 
+internal const val NO_DOUBLE_ON_VEC =
+    "A Double or Float is not an exact number, so it cannot scale a vector. " +
+        "Multiply the other side instead, as in mid * 2 eq a + b, or on a Real vector write v * BigDecimal(\"0.5\") " +
+        "built from a string: a vector has no division."
+
 internal const val ONLY_AND =
     "`and` is the only infix connective: all infix functions share ONE precedence, " +
         "so `a or b and c` would silently mean `(a or b) and c`. Write anyOf(a, b)."

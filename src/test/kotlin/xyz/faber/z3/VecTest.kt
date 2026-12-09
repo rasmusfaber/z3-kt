@@ -130,6 +130,11 @@ class VecTest {
             val e = assertFailsWith<IllegalArgumentException> { int.vec("e", 0) }
             assertContains(e.message.orEmpty(), "at least one coordinate")
             assertFailsWith<IllegalArgumentException> { real.vec("f", 0) }
+            for (n in listOf(0, -1)) {                                           // the number asked for is in the message
+                val refused = assertFailsWith<IllegalArgumentException> { int.vec("g", n) }.message.orEmpty()
+                assertContains(refused, "at least one coordinate"); assertContains(refused, "\"g\""); assertContains(refused, "$n coordinates")
+            }
+            assertEquals("g_0", int("g_0").toString())                           // and nothing was declared
             assertFailsWith<IllegalArgumentException> { TermVec(emptyList<IntTerm>()) }
             val coordinates = mutableListOf(int.of(1))
             val v = TermVec(coordinates)

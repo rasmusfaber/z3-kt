@@ -77,6 +77,8 @@ class ArithTest {
             assertEquals("p_0 is 3/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.int(p[0]) }.message)
             assertEquals("p_0 is 3/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.long(p[0]) }.message)
             assertEquals("(+ p_0 p_1) is 7/2, which is not a whole number.", assertFailsWith<ArithmeticException> { m.int(p[0] + p[1]) }.message)
+            assertEquals("(/ p_1 3.0) is 2/3, which is not a whole number.", assertFailsWith<ArithmeticException> { m.int(p[1] / 3) }.message)
+            assertEquals("(/ p_1 3.0) is 2/3, which is not a whole number.", assertFailsWith<ArithmeticException> { m.long(p[1] / 3) }.message)
             assertEquals(2, m.int(p[1]))
             val long = (1..40).fold(p[0]) { sum, i -> sum + p[0] * i }         // a term of many lines is shown on one, cut
             val cut = assertFailsWith<ArithmeticException> { m.int(long) }.message.orEmpty()

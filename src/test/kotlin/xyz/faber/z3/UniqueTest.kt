@@ -1,5 +1,6 @@
 package xyz.faber.z3
 
+import com.microsoft.z3.Expr
 import java.math.BigInteger
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -8,6 +9,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -189,8 +191,9 @@ class UniqueTest {
             s.add(q[0] eq 1)
             assertIs<Ambiguous>(s.solveUnique(p[0], p[1], q[0], q[1]))
             val answers = listOf(
-                s.solveUnique(q), s.solveUnique(p, q), s.solveUnique(p, p, q),
-                s.solveUnique(q.terms), s.solveUnique(p.terms, q.terms), s.solveUnique(listOf(p[0]), listOf(p[1]), q.terms),
+                s.solveUnique(q), s.solveUnique(p, q), s.solveUnique(q, p), s.solveUnique(p, p, q),
+                s.solveUnique(q.terms), s.solveUnique(p.terms, q.terms), s.solveUnique(q.terms, p.terms),
+                s.solveUnique(listOf(p[0]), listOf(p[1]), q.terms),
             )
             for (answer in answers) {
                 val ambiguous = assertIs<Ambiguous>(answer)
@@ -235,6 +238,35 @@ class UniqueTest {
                 assertEquals(0, s.raw.numScopes)
             }
         } finally { other.close() }
+    }
+
+    @Test fun `a term and a vector of a closed Z3 are rejected by the library's own check`() {
+        val escaped = z3 { int.vec("e", 2) }
+        z3 {
+            val s = solver(); val x by int
+            val refused = listOf(
+                assertFailsWith<IllegalArgumentException> { s.solveUnique(escaped[0]) },
+                assertFailsWith<IllegalArgumentException> { s.solveUnique(x, escaped[0]) },
+                assertFailsWith<IllegalArgumentException> { s.solveUnique(escaped) },
+                assertFailsWith<IllegalArgumentException> { s.solveUnique(escaped.terms) },
+                assertFailsWith<IllegalArgumentException> { s.solutions(escaped[0], limit = 1) },
+                assertFailsWith<IllegalArgumentException> { s.solutions(escaped, limit = 1) },
+                assertFailsWith<IllegalArgumentException> { s.solutions(escaped.terms, limit = 1) },
+            )
+            for (e in refused) assertContains(e.message.orEmpty(), "another Z3")   // and not Z3's "Context closed"
+            assertEquals(0, s.raw.numScopes)
+        }
+    }
+
+    @Test fun `the timeout of a call holds for vectors and lists too`() {
+        z3 {
+            val s = solver(); val v = int.vec("v", 2)
+            s.add(hardUnsat())                                                  // without a timeout the check ends in Unsat, much later
+            assertIs<Unknown>(s.solveUnique(v, timeout = 200.milliseconds))
+            assertIs<Unknown>(s.solveUnique(v.terms, timeout = 200.milliseconds))
+            assertFailsWith<IncompleteEnumerationException> { s.solutions(v, limit = 5, timeout = 200.milliseconds) }
+            assertFailsWith<IncompleteEnumerationException> { s.solutions(v.terms, limit = 5, timeout = 200.milliseconds) }
+        }
     }
 
     @Test fun `a term named twice is asked about once`() {
@@ -345,7 +377,8 @@ class UniqueTest {
             s.add(named eq xs[0], large - xs[0] eq googol)
             assertContains(listOf("  |two lines| = 0 or 1", "  |two lines| = 1 or 0"), notUnique(s.solveUnique(named))[1])
             val cut = "1" + "0".repeat(76) + "..."                              // the first 77 of 101 digits
-            assertEquals(listOf("  large = $cut or $cut"), notUnique(s.solveUnique(large)).drop(1))
+            // Both values are cut before the digit that tells them apart, and the line says so instead of showing one text twice.
+            assertEquals(listOf("  large = $cut (the two values differ beyond what is shown)"), notUnique(s.solveUnique(large)).drop(1))
         }
     }
 
@@ -353,7 +386,7 @@ class UniqueTest {
         z3 {
             val s = solver(); val b by int8; val u by uint8
             s.add(anyOf(b eq -1, b eq -2), u eq b.toUnsigned())
-            assertContains(listOf("  b = -1 or -2", "  b = -2 or -1"), notUnique(s.solveUnique(b))[1])   // Z3 prints #xff and #xfe
+            assertContains(listOf("  b = -1 or -2", "  b = -2 or -1"), notUnique(s.solveUnique(b))[1])   // Z3's own text is 255 and 254
             assertContains(listOf("  u = 255 or 254", "  u = 254 or 255"), notUnique(s.solveUnique(u))[1])
             val nl = solver(); val r by real
             nl.add(r * r eq 2)
@@ -365,6 +398,38 @@ class UniqueTest {
             val shared = notUnique(nl.solveUnique(r, x))
             assertEquals("The solution is not unique: 1 of the 2 terms asked about differs between two solutions.", shared[0])
             assertContains(listOf("  x = 0 or 1", "  x = 1 or 0"), shared[1]); assertEquals(2, shared.size)
+        }
+    }
+
+    @Test fun `a term whose two values Z3 does not compare is not said to differ`() {
+        z3 {
+            val nl = solver(); val r by real; val x by int
+            nl.add(r * r eq 2, r gt 0, x inRange 0..1)
+            // Z3 leaves the floor of an irrational value unevaluated, and with it the question whether two such floors are equal.
+            val floors = listOf(r.floor(), r.floor() + 1)
+            val ambiguous = assertIs<Ambiguous>(nl.solveUnique(floors + x))
+            val lines = notUnique(ambiguous)
+            assertEquals("The solution is not unique: 1 of the 3 terms asked about differs between two solutions.", lines[0])
+            assertContains(listOf("  x = 0 or 1", "  x = 1 or 0"), lines[1]); assertEquals(2, lines.size)
+            // With no term known to differ there is nothing to list, and the answer keeps the sentence of one made by hand.
+            assertNull(differences(ambiguous, floors))
+        }
+    }
+
+    @Test fun `making the message never fails solveUnique`() {
+        class Own(z3: Z3, override val raw: Expr<*>, val printed: Boolean = true) : Term<Nothing>(z3) {
+            override fun wrap(raw: Expr<*>): Own = Own(z3, raw, printed)
+            override fun read(model: Z3Model): Nothing = TODO()                 // an Error, not an Exception
+            override fun toString(): String = if (printed) super.toString() else TODO()
+        }
+        z3 {
+            val s = solver(); val x by int
+            s.add(x inRange 1..2)
+            val unread = notUnique(s.solveUnique(Own(this, x.raw)))             // the value is shown as Z3 prints it
+            assertContains(listOf("  x = 1 or 2", "  x = 2 or 1"), unread[1]); assertEquals(2, unread.size)
+            val unprinted = s.solveUnique(Own(this, x.raw, printed = false))    // no text can be made at all
+            assertEquals(notUnique(Ambiguous(emptyModel(), emptyModel())), notUnique(unprinted))
+            assertEquals(0, s.raw.numScopes)
         }
     }
 
@@ -418,10 +483,13 @@ class UniqueTest {
         z3 {
             val x by int; val r by real
             val plain = solver(); plain.add(x gt 3, x lt 2)
-            assertEquals("Unsat: the constraints cannot all hold.", assertFailsWith<NoModelException> { plain.solve().modelOrThrow() }.message)
+            val noModel = "Unsat: the constraints and assumptions cannot all hold."
+            assertEquals(noModel, assertFailsWith<NoModelException> { plain.solve().modelOrThrow() }.message)
+            val assumed = solver(); assumed.add(x gt 3)                         // can hold; it is the assumption that cannot hold with it
+            assertEquals(noModel, assertFailsWith<NoModelException> { assumed.solve(x lt 2).modelOrThrow() }.message)
             val labelled = solver(); labelled.add("x is small", x lt 2); labelled.add("x is large", x gt 3)
             val unsat = assertFailsWith<NoModelException> { labelled.solveUnique(x).modelOrThrow() }.message.orEmpty()
-            assertTrue(unsat.startsWith("Unsat: the constraints cannot all hold. "), unsat)
+            assertTrue(unsat.startsWith("$noModel The labelled constraints involved: "), unsat)
             assertContains(unsat, "x is small"); assertContains(unsat, "x is large")
             assertEquals("Unknown: Z3 gave up with the reason \"timeout\".", NoModelException(Unknown("timeout")).message)
 
@@ -436,6 +504,12 @@ class UniqueTest {
             }
             assertTrue(noOptimum[0].startsWith("Unbounded: the objective x "), noOptimum[0])
             assertTrue(noOptimum[1].startsWith("NotAttained: the objective r approaches 5 "), noOptimum[1])
+
+            val total = int.list("x", 60).sum()                                 // Z3 prints a sum this long over several lines
+            val wide = optimizer(); wide.maximize(total)
+            val long = assertFailsWith<NoModelException> { wide.solve().modelOrThrow() }.message.orEmpty()
+            assertContains(total.toString(), "\n"); assertEquals(1, long.lines().size, long)
+            assertTrue(long.startsWith("Unbounded: the objective (+ x_0 x_1 x_2 ") && long.endsWith("... has no bound, so there is no optimum."), long)
         }
     }
 }
