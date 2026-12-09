@@ -24,9 +24,13 @@ import kotlin.time.Duration.Companion.seconds
 
 enum class Colour { RED, GREEN, BLUE }
 
-/** A structured variable: an ordinary class of terms. */
-data class SymPoint(val x: IntTerm, val y: IntTerm) : Symbolic<Pair<Int, Int>> {
-    override fun read(model: Z3Model) = model.int(x) to model.int(y)
+data class Visit(val day: Int, val overnight: Boolean)
+
+/** A structured variable: a class of terms of two sorts, which reads back as a [Visit] and builds a constraint of its own. */
+@MustUseReturnValues
+class SymVisit(val day: IntTerm, val overnight: BoolTerm) : Symbolic<Visit> {
+    override fun read(model: Z3Model) = Visit(model.int(day), model[overnight])
+    infix fun endsBefore(other: SymVisit): BoolTerm = day + overnight.toInt() lt other.day
 }
 
 // ---- scope and lifetime
@@ -52,8 +56,9 @@ fun declaring(i: Int, n: Int, rows: Int, cols: Int) = z3 {
     val anonymous = int.fresh()
     val counts = int.list("b", n)
     val cells: List<List<IntTerm>> = int.grid("c", rows, cols)
-    val p by named { name -> SymPoint(int("${name}_x"), int("${name}_y")) }
-    val point: SymPoint = p
+    val stay by named { name -> SymVisit(int("${name}_day"), bool("${name}_overnight")) }
+    val visit: SymVisit = stay
+    val inOrder: BoolTerm = stay endsBefore visit
     val ints: List<IntTerm> = listOf(x, t, tmp, anonymous) + counts + cells.flatten()
 
     val flag: BoolTerm by bool
@@ -68,7 +73,7 @@ fun declaring(i: Int, n: Int, rows: Int, cols: Int) = z3 {
     val h: BvTerm<ULong> by uint64
     val s: BvTerm<BigInteger> = sbits(12)("s")
     val u: BvTerm<BigInteger> = ubits(12)("u")
-    listOf(point, ints, flag, ratio, a, b, c, d, e, f, g, h, s, u)
+    listOf(visit, inOrder, ints, flag, ratio, a, b, c, d, e, f, g, h, s, u)
 }
 
 fun sortObjects(z: Z3): List<Any> {
@@ -472,7 +477,7 @@ fun modelReads(m: Z3Model) = z3 {
     val colour by enumOf<Colour>()
     val mem by array(int, int)
     val xs = int.list("xs", 3); val grid = int.grid("g", 2, 2)
-    val point = SymPoint(int("px"), int("py"))
+    val visit = SymVisit(int("day"), bool("overnight"))
 
     val vx: BigInteger = m[x]
     val vr: Rational = m[r]
@@ -484,8 +489,8 @@ fun modelReads(m: Z3Model) = z3 {
     val vmem: Expr<*> = m[mem]
     val velement: BigInteger = m[mem[x]]
     val vxs: List<BigInteger> = m[xs]
-    val vpoint: Pair<Int, Int> = m[point]
-    val vpoints: List<Pair<Int, Int>> = m[listOf(point, point)]
+    val vvisit: Visit = m[visit]
+    val vvisits: List<Visit> = m[listOf(visit, visit)]
     val vsum: BigInteger = m[x + 1]
     val vgrid: List<List<BigInteger>> = grid.map { m[it] }
 
@@ -502,5 +507,5 @@ fun modelReads(m: Z3Model) = z3 {
     val rl: Long = m.long(r)
     val rii: List<Int> = m.ints(rs)
     val rll: List<Long> = m.longs(rs)
-    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vpoint, vpoints, vsum, vgrid, i, l, iw, ii, ll, d, rational, ri, rl, rii, rll)
+    listOf(vx, vr, vp, vb, vu, vw, vc, vmem, velement, vxs, vvisit, vvisits, vsum, vgrid, i, l, iw, ii, ll, d, rational, ri, rl, rii, rll)
 }

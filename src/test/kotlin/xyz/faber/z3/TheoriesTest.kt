@@ -133,11 +133,51 @@ class TheoriesTest {
         }
     }
 
+    // Three snippets of the README, with the values that its comments state.
+
     @Test fun `named gives a class of terms a by-delegate`() {
-        data class SymPoint(val x: IntTerm, val y: IntTerm)
         z3 {
-            val p by named { name -> SymPoint(int("${name}_x"), int("${name}_y")) }
-            assertEquals("p_x", p.x.toString()); assertEquals("p_y", p.y.toString())
+            val s = solver()                                                    // SymVisit is the class of terms in ApiSurface.kt
+            val stay by named { name -> SymVisit(int("${name}_day"), bool("${name}_overnight")) }
+            assertEquals("stay_day", stay.day.toString()); assertEquals("stay_overnight", stay.overnight.toString())
+            s.add(stay.day ge 1, stay.overnight, stay endsBefore SymVisit(int.of(3), bool.of(false)))
+            val visit = s.solveUnique(stay.day, stay.overnight).modelOrThrow()[stay]
+            assertEquals(Visit(day = 1, overnight = true), visit)
+        }
+    }
+
+    @Test fun `a relation between points is written once with vectors`() {
+        z3 {
+            val s = solver()
+            val a = real.vec("a", 2); val b = real.vec("b", 2)
+            val mid by named { real.vec(it, 2) }
+            s.add(a eq real.vecOf(1, 2), b - a eq real.vecOf(4, 1))
+            s.add(mid * 2 eq a + b)
+            val m = s.solve().modelOrThrow()
+            val middle: List<Rational> = m[mid]
+            val corner: List<Int> = m.ints(b.terms)
+            assertEquals("[3, 5/2]", middle.toString()); assertEquals(listOf(5, 3), corner)
+            assertEquals(listOf("a_0", "a_1", "mid_0", "mid_1"), (a.terms + mid.terms).map { it.toString() })
+            assertEquals(5, m.int(b[0]))
+        }
+    }
+
+    @Test fun `variables whose names come from data are kept in a map`() {
+        val midpoints = listOf(Triple("M", "A", "B"), Triple("N", "A", "M"))   // M is the midpoint of A and B, N of A and M
+        z3 {
+            val s = solver()
+            val points = mutableMapOf<String, RealVec>()
+            fun point(name: String) = points.getOrPut(name) { real.vec(name, 2) }
+            for ((mid, a, b) in midpoints) s.add(point(mid) * 2 eq point(a) + point(b))
+            s.add(point("A") eq real.vecOf(0, 0), point("B") eq real.vecOf(4, 2))
+            assertEquals(listOf(Rational(1), Rational(1, 2)), s.solveUnique(point("N")).modelOrThrow()[point("N")])
+            assertEquals(setOf("M", "A", "B", "N"), points.keys)
+        }
+        z3 {
+            val points = listOf("A", "B").associateWith { real.vec(it, 2) }    // the names are known beforehand
+            fun point(name: String) = points.getValue(name)
+            assertEquals("[A_0, A_1]", point("A").toString())
+            assertFailsWith<NoSuchElementException> { point("C") }
         }
     }
 
