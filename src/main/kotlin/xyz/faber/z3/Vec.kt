@@ -85,7 +85,7 @@ typealias RealVec = TermVec<RealTerm, Rational>
  * `val p by named { real.vec(it, 2) }` names the vector after the property.
  */
 fun <T : ArithTerm<T, V>, V> Vars<T>.vec(name: String, n: Int): TermVec<T, V> {
-    require(n >= 1) { "A vector has at least one coordinate, but \"$name\" is to have $n coordinates." }   // before anything is declared
+    require(n >= 1) { "A vector has at least one coordinate, but \"$name\" is to have $n coordinates." }
     return TermVec(list(name, n))
 }
 
