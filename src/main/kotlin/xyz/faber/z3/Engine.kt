@@ -20,10 +20,8 @@ import kotlin.time.Duration
 
 /** What Z3's Solver and Optimize share. A function that takes an Engine can feed either. */
 sealed class Engine(val z3: Z3, assertedBefore: Int) {
-    // Tracking constant -> label. Kept outside the variable registry, so a label can repeat.
-    // An entry outlives the scope its constraint was added in. That is harmless for a core, which cannot hold a
-    // popped constant, but the map only grows: truncating it on pop is the remedy, should an engine ever add labelled
-    // constraints in scopes in a loop long enough for the map to matter.
+    // Tracking constant -> label. Kept outside the variable registry, so a label can repeat. An entry outlives the
+    // scope its constraint was added in: harmless for a core, which cannot hold a popped constant, but the map only grows.
     private val labels = HashMap<Expr<BoolSort>, String>()
 
     /** How many asserted constraints have no label. An adopted raw engine starts with the ones it came with. */
@@ -69,8 +67,7 @@ sealed class Engine(val z3: Z3, assertedBefore: Int) {
     /**
      * Z3 parameters by name, validated immediately. A value is a Boolean, Int, Double, String, or a Duration, which
      * is sent as whole milliseconds; a Duration that is not positive counts as one millisecond. A standing timeout
-     * belongs here, as `configure("timeout" to 30.seconds)`: a `solve(timeout = ..)` holds for that one call only.
-     * Every timeout is best effort: Z3 stops when it gets round to it.
+     * belongs here, as `configure("timeout" to 30.seconds)`. Every timeout is best effort: Z3 stops when it gets round to it.
      */
     fun configure(vararg params: Pair<String, Any>) {
         val rawParams = z3.ctx.mkParams()
@@ -174,9 +171,8 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
     override fun rawSetParameters(params: Params): Unit = raw.setParameters(params)
 
     /**
-     * [timeout] applies to this call only, and afterwards the timeout that [configure] last set is back: a standing
-     * timeout belongs in `configure("timeout" to ..)`. A [Duration] that is not positive counts as one millisecond.
-     * Every timeout is best effort: Z3 stops when it gets round to it.
+     * [timeout] applies to this call only, and afterwards the timeout that [configure] last set is back. A [Duration]
+     * that is not positive counts as one millisecond. Every timeout is best effort: Z3 stops when it gets round to it.
      */
     fun solve(vararg assuming: BoolTerm, timeout: Duration? = null): Outcome = outcome(assuming, timeout)
 
@@ -235,11 +231,8 @@ class Z3Solver(z3: Z3, val raw: Solver = z3.ctx.mkSolver()) : Engine(z3, raw.ass
         return terms
     }
 
-    /**
-     * Holds when a term of [terms] differs from its value in [model]. The value is the model's own expression, so no
-     * Kotlin value is needed and an irrational one works. Added through [raw], not `add`, so that it is not counted
-     * as an unlabelled constraint of the caller's.
-     */
+    // Holds when a term differs from its value in the model: the model's own expression, so an irrational value works.
+    // Added through `raw`, not `add`, so that it is not counted as an unlabelled constraint of the caller's.
     private fun differsFrom(model: Z3Model, terms: List<Term<*>>): Expr<BoolSort> =
         z3.ctx.mkOr(*terms.map { z3.ctx.mkNot(z3.ctx.mkEq(it.raw, model.raw.eval(it.raw, true))) }.toTypedArray())
 }
@@ -267,7 +260,7 @@ fun Z3Solver.solutions(first: Iterable<Term<*>>, vararg more: Iterable<Term<*>>,
 class Z3Optimizer(z3: Z3, val raw: Optimize = z3.ctx.mkOptimize()) : Engine(z3, raw.assertions.size) {
     // What minimize and maximize registered, in call order. Z3 forgets a handle on Pop, so `pop` cuts the list back.
     private val objectives = ArrayList<Pair<Term<*>, Optimize.Handle<*>>>()
-    private val registeredAtPush = ArrayDeque<Int>()   // objectives.size
+    private val registeredAtPush = ArrayDeque<Int>()
 
     override fun push() {
         raw.Push()

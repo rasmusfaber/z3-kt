@@ -3,7 +3,7 @@
 package xyz.faber.z3
 
 // What the compiler prints for each mistake a @Deprecated(level = ERROR) declaration catches.
-// The cases in src/negative/kotlin match on fragments of these texts: change the two together.
+// src/negative/kotlin/add_host_eq.kt matches on a fragment of HOST_BOOLEAN: change the two together.
 
 internal const val HOST_BOOLEAN =
     "That is a Kotlin Boolean: `==`, `<`, `in`, `&&` are decided right now, they do not build constraints. " +

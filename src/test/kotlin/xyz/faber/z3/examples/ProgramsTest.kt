@@ -26,7 +26,7 @@ class ProgramsTest {
 
     @Test fun `the fewest hires for a rota, a day no pattern covers, and a rota that cannot be staffed`() {
         // The rota (rotaPatterns and rotaNeed) and staffings, which lists every way to staff a rota by trying them all,
-        // are in TestSupport.kt, because other tests use them too.
+        // are in TestSupport.kt.
         assertEquals(staffings(rotaPatterns, rotaNeed).minOf { it.sum() }, fewestHires(rotaPatterns, rotaNeed))
         // One pattern covers the first two days, which need three people each: three hires. No pattern covers the last
         // day, so its sum is empty, which is 0: the rota can be staffed when that day needs nobody, and only then.

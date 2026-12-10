@@ -20,7 +20,7 @@ internal fun Z3.hardUnsat(pigeons: Int = 12): BoolTerm {
 }
 
 /**
- * A rota that several tests staff: `rotaPatterns[p]` lists the days, 0 to 4, that shift pattern p covers, and day d
+ * The rota that ProgramsTest staffs: `rotaPatterns[p]` lists the days, 0 to 4, that shift pattern p covers, and day d
  * needs exactly `rotaNeed[d]` people. Everyone hired works one pattern.
  */
 internal val rotaPatterns = listOf(listOf(0, 1, 2), listOf(2, 3, 4), listOf(0, 4), listOf(1, 3), listOf(2), listOf(3, 4))

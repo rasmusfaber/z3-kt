@@ -74,16 +74,12 @@ class Z3(val ctx: Context = Context()) : AutoCloseable {
     fun <A : Term<*>, B : Term<*>, R : Term<*>> function(a: Vars<A>, b: Vars<B>, result: Vars<R>): FunVars2<A, B, R> =
         FunVars2(this, a, b, result)
 
-    /**
-     * The variable a quantifier binds: a fresh constant of [sort]. Raw Z3 checks the context of a quantifier's body
-     * but not of its bound constants, so a sort object of another [Z3] is rejected here.
-     */
     private fun <A : Term<*>> bound(sort: Vars<A>): A {
+        // Raw Z3 checks the context of a quantifier's body but not of its bound constants.
         require(sort.z3 === this) { "The sort object belongs to another Z3: forAll and exists take sort objects of the Z3 they are called on." }
         return sort.fresh("q")
     }
 
-    /** [body] quantified over [variables], the bound variables it was built with. */
     private fun quantified(universal: Boolean, body: BoolTerm, vararg variables: Term<*>): BoolTerm =
         BoolTerm(this, ctx.mkQuantifier(universal, variables.map { it.raw }.toTypedArray(), body.raw, 1, null, null, null, null))
 
@@ -116,8 +112,7 @@ class Z3(val ctx: Context = Context()) : AutoCloseable {
     fun distinct(terms: Iterable<Term<*>>): BoolTerm {
         val all = terms.toList()
         // Every pair is compared, so this takes n^2 sort lookups: about a second for 2000 terms. Checking each term
-        // against the first term and against the first BvTerm would find the same mismatches in one pass, should
-        // the quadratic cost ever show in a profile.
+        // against the first term and against the first BvTerm would find the same mismatches in one pass.
         for (i in all.indices) for (j in 0 until i) sameSort(all[j], all[i])
         return BoolTerm(this, ctx.mkDistinct(*all.map { it.raw }.toTypedArray()))
     }

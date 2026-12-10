@@ -23,7 +23,7 @@ sealed class ArithTerm<T : ArithTerm<T, V>, V>(z3: Z3) : Term<V>(z3) {
     @Suppress("UNCHECKED_CAST")
     private val arith: Expr<ArithSort> get() = raw as Expr<ArithSort>
 
-    /** The one place where a Kotlin number becomes a term of this term's sort: exact, or IllegalArgumentException. */
+    /** [n] as a term of this term's sort: exact, or IllegalArgumentException. */
     internal fun lit(n: Number): T = wrap(z3.numeral(n, arith.sort))
 
     operator fun unaryMinus(): T = wrap(z3.ctx.mkUnaryMinus(arith))
@@ -135,10 +135,7 @@ class RealTerm internal constructor(z3: Z3, override val raw: Expr<RealSort>) : 
     fun floor(): IntTerm = IntTerm(z3, z3.ctx.mkReal2Int(raw))
 }
 
-/**
- * A Kotlin number as a numeral of [sort], exact or rejected, never rounded: Int takes a whole number, Real any
- * BigDecimal as well. Built from a string, not from a Long, so a large value stays exact.
- */
+/** A Kotlin number as a numeral of [sort], exact or rejected, never rounded: Int takes a whole number, Real any BigDecimal as well. */
 internal fun Z3.numeral(n: Number, sort: ArithSort): Expr<*> {
     val value = when (n) {
         is Byte, is Short, is Int, is Long -> BigDecimal.valueOf(n.toLong())
@@ -151,6 +148,7 @@ internal fun Z3.numeral(n: Number, sort: ArithSort): Expr<*> {
         "$n (${n::class.simpleName}) is not an exact number of sort $sort. An Int term takes a whole number: Byte, Short, " +
             "Int, Long, BigInteger, or a BigDecimal without a fractional part. A Real term takes any BigDecimal as well."
     }
+    // Built from a string, not from a Long, so a large value stays exact.
     return if (whole) ctx.mkInt(value.toBigIntegerExact().toString()) else ctx.mkReal(value.toPlainString())
 }
 
@@ -162,10 +160,8 @@ internal fun rationalOf(value: Expr<*>): Rational = when (value) {
     else -> throw ArithmeticException("The term did not evaluate to a number: Z3 returned $value.")
 }
 
-/**
- * An irrational model value as a Double. Z3 counts decimal places, not significant digits, and marks the cut-off
- * with a `?`: 340 places keep 17 significant digits for every value a Double can hold (the smallest is 4.9e-324).
- */
+// Z3 counts decimal places, not significant digits, and marks the cut-off with a `?`: 340 places keep 17 significant
+// digits for every value a Double can hold (the smallest is 4.9e-324).
 internal fun AlgebraicNum.toDouble(): Double = toDecimal(340).removeSuffix("?").toDouble()
 
 // A number on the left: `2 * x`, `1 - r`. Comparisons take the number on the right only.

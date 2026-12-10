@@ -22,9 +22,8 @@ internal fun sameSort(a: Term<*>, b: Term<*>) {
 }
 
 /**
- * The run-time check of a typed slot of an array or a function: [term]'s raw expression, once its sort and width
- * (by [Vars.wrap]) and its signedness (by [sameSort]) are known to be this sort object's. The compiler cannot make
- * the check for sbits/ubits terms, which share one static type.
+ * The run-time check of a typed slot of an array or a function: the compiler cannot make it for sbits/ubits terms,
+ * which share one static type. Sort and width are checked by [Vars.wrap], signedness by [sameSort].
  */
 internal fun <T : Term<*>> Vars<T>.argument(term: T): Expr<*> {
     sameSort(wrap(term.raw), term)
@@ -38,7 +37,6 @@ fun <T : Term<*>> ite(condition: BoolTerm, then: T, otherwise: T): T {
     return then.wrap(then.z3.ctx.mkITE(condition.raw, then.raw, otherwise.raw)) as T
 }
 
-// Either branch may be a literal.
 fun <T : ArithTerm<T, *>> ite(condition: BoolTerm, then: T, otherwise: Number): T = ite(condition, then, then.lit(otherwise))
 fun <T : ArithTerm<T, *>> ite(condition: BoolTerm, then: Number, otherwise: T): T = ite(condition, otherwise.lit(then), otherwise)
 fun <V : Any> ite(condition: BoolTerm, then: BvTerm<V>, otherwise: V): BvTerm<V> = ite(condition, then, then.sort.of(otherwise))
@@ -65,10 +63,8 @@ fun anyOf(first: BoolTerm, vararg more: BoolTerm): BoolTerm = first.z3.anyOf(lis
 /** The sorts of the terms are checked when the line runs. */
 fun distinct(first: Term<*>, vararg more: Term<*>): BoolTerm = first.z3.distinct(listOf(first, *more))
 
-/**
- * Equality for generic helpers: any two terms, with sort, width and signedness checked when the line runs.
- * Deliberately not an `eq` overload on [Term], which would make `x eq p` compile.
- */
+// Not an `eq` overload on Term, which would make `x eq p` compile.
+/** Equality for generic helpers: any two terms, with sort, width and signedness checked when the line runs. */
 fun equal(a: Term<*>, b: Term<*>): BoolTerm {
     sameSort(a, b)
     return BoolTerm(a.z3, a.z3.ctx.mkEq(a.raw, b.raw))

@@ -17,8 +17,7 @@ class ArrayTerm<I : Term<*>, E : Term<*>> internal constructor(
     override fun wrap(raw: Expr<*>): ArrayTerm<I, E> = sort.wrap(raw)
     override fun read(model: Z3Model): Expr<*> = model.eval(this, raw)
 
-    // Z3's generics want the index and element sorts spelt out, which an Expr<*> cannot do. The sort object checked
-    // that raw is an array of this sort, and I and E are the term classes of its index and element sorts.
+    // Z3's generics want the index and element sorts spelt out, which an Expr<*> cannot do; raw is always an array of this sort.
     @Suppress("UNCHECKED_CAST")
     private val array: Expr<ArraySort<Sort, Sort>> get() = raw as Expr<ArraySort<Sort, Sort>>
     // An index or an element goes through its sort object's check first: the compiler cannot tell sbits from ubits.
