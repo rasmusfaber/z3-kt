@@ -12,7 +12,6 @@ import java.math.MathContext
 
 /** A satisfying assignment. Reads always use model completion: a variable no constraint mentions reads as its sort's default. */
 class Z3Model internal constructor(val z3: Z3, val raw: Model) {
-    /** The value of a term, with the term's value type; for your own [Symbolic] class, whatever its `read` returns. */
     operator fun <V> get(term: Symbolic<V>): V {
         if (term is Term<*>) z3.own(term)   // also covers a term class of the user's, whose read the library did not write
         return term.read(this)

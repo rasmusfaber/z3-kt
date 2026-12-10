@@ -21,11 +21,8 @@ class BvTerm<V : Any> internal constructor(val sort: BvVars<V>, override val raw
     private fun term(raw: Expr<BitVecSort>) = BvTerm(sort, raw)
     private fun bool(raw: Expr<BoolSort>) = BoolTerm(z3, raw)
 
-    /**
-     * [other]'s raw expression, once its width and signedness are known to be this term's. Every binary operator and
-     * comparison takes its operand through here, and so does [sameSort] for the generic helpers: all sbits/ubits terms
-     * share one static type, so the compiler lets `signed lt unsigned` through, and Z3 knows nothing of signedness.
-     */
+    // Every binary operator and comparison takes its operand through here: all sbits/ubits terms share one static
+    // type, so the compiler lets `signed lt unsigned` through, and Z3 knows nothing of signedness.
     internal fun operand(other: BvTerm<*>): Expr<BitVecSort> {
         require(sort.width == other.sort.width && sort.signed == other.sort.signed) {
             "The left operand has ${sort.description} and the right operand ${other.sort.description}: an operator or comparison " +
@@ -35,7 +32,6 @@ class BvTerm<V : Any> internal constructor(val sort: BvVars<V>, override val raw
         return other.raw
     }
 
-    /** A constant shift count as a term of this sort. */
     private fun count(n: Int): BvTerm<V> {
         require(n in 0 until sort.width) { "A constant shift count on a term of ${sort.description} must be in 0 until ${sort.width}, but it is $n." }
         return sort.lit(n)   // always in range: width - 1 fits in a signed bit-vector of that width
@@ -93,7 +89,6 @@ class BvTerm<V : Any> internal constructor(val sort: BvVars<V>, override val raw
 
     // These change the width, so the result is an sbits/ubits term; convertTo is the checked way back.
 
-    /** [raw], which has another width than this term, under this term's signedness. */
     private fun resized(raw: BitVecExpr): BvTerm<BigInteger> =
         BvTerm(if (sort.signed) z3.sbits(raw.sortSize) else z3.ubits(raw.sortSize), raw)
 

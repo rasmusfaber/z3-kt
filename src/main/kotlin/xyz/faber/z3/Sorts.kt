@@ -22,7 +22,6 @@ import kotlin.reflect.KProperty
  * can have its own sort object.
  */
 abstract class Vars<T : Term<*>>(val z3: Z3) {
-    /** The raw Z3 sort. */
     abstract val raw: Sort
 
     /** The way in for a raw expression. Checks the sort, and the width for bit-vectors. */
@@ -99,20 +98,18 @@ class RealVars internal constructor(z3: Z3) : Vars<RealTerm>(z3) {
     @Deprecated(NO_DOUBLE, level = DeprecationLevel.ERROR) fun of(literal: Float): RealTerm = TODO()
 }
 
-/**
- * A bit-vector sort and its signedness. [toBig] and [fromBig] convert between [V] and the number a value stands for,
- * which is negative for a negative value of a signed sort.
- */
+/** A bit-vector sort and its signedness. */
 class BvVars<V : Any> internal constructor(
     z3: Z3,
     val width: Int,
     val signed: Boolean,
+    // These two convert between V and the number a value stands for, which is negative for a negative value of a signed sort.
     private val toBig: (V) -> BigInteger,
     private val fromBig: (BigInteger) -> V,
 ) : Vars<BvTerm<V>>(z3) {
     override val raw: BitVecSort = z3.ctx.mkBitVecSort(width)
 
-    private val modulus = BigInteger.ONE.shiftLeft(width)   // 2^width
+    private val modulus = BigInteger.ONE.shiftLeft(width)
     private val min = if (signed) -modulus.shiftRight(1) else BigInteger.ZERO
     private val max = min + modulus - BigInteger.ONE
 
@@ -178,7 +175,7 @@ private fun Z3.funcDecl(name: String, domain: Array<Sort>, result: Vars<*>): Fun
 class FunVars1<A : Term<*>, R : Term<*>> internal constructor(private val z3: Z3, private val a: Vars<A>, private val result: Vars<R>) {
     operator fun invoke(name: String): Fun1<A, R> = Fun1(z3.funcDecl(name, arrayOf(a.raw), result), a, result)
     operator fun provideDelegate(thisRef: Any?, property: KProperty<*>): ReadOnlyProperty<Any?, Fun1<A, R>> {
-        val function = invoke(property.name)   // declared once, here, not on every read of the property
+        val function = invoke(property.name)
         return ReadOnlyProperty { _, _ -> function }
     }
 }
@@ -193,10 +190,7 @@ class FunVars2<A : Term<*>, B : Term<*>, R : Term<*>> internal constructor(
     }
 }
 
-/**
- * An uninterpreted function of one argument: `f(x)` is typed. An argument goes through its sort object's check
- * first: the compiler cannot tell sbits from ubits.
- */
+/** An uninterpreted function of one argument: `f(x)` is typed. An argument's width and signedness are checked when the line runs. */
 class Fun1<A : Term<*>, R : Term<*>> internal constructor(val raw: FuncDecl<*>, private val aSort: Vars<A>, private val result: Vars<R>) {
     operator fun invoke(a: A): R = result.wrap(raw.apply(aSort.argument(a)))
 }

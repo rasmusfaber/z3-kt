@@ -15,7 +15,6 @@ fun interface Symbolic<out V> {
  * at the raw expression only, so a signed and an unsigned view of the same bits (`b` and `b.toUnsigned()`) are equal.
  */
 abstract class Term<out V>(val z3: Z3) : Symbolic<V> {
-    /** The raw Z3 expression. */
     abstract val raw: Expr<*>
 
     /** A term of this class around another raw expression; lets `ite` work for term classes the library does not know. */
